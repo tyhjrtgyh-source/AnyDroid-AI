@@ -17,6 +17,8 @@ api_keys.json
 本地测试密钥备忘.md
 设计方案.md
 实施计划.md
+签名密钥_勿上传/
+release-signed/
 
 # IDE & OS clutter
 .idea/
