@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AnyDroidTheme" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/bg_main</item>
+        <item name="android:textColorPrimary">@color/text_primary</item>
+        <item name="android:textColorSecondary">@color/text_muted</item>
+    </style>
+    <color name="bg_main">#121418</color>
+    <color name="bg_bar">#181C24</color>
+    <color name="divider">#262D3D</color>
+    <color name="text_primary">#EAECEF</color>
+    <color name="text_muted">#8E99AD</color>
+    <color name="accent">#4C8DFF</color>
+    <color name="green">#3DD598</color>
+    <color name="red">#FF6B7A</color>
+</resources>

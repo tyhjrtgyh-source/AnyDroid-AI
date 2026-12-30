@@ -1,0 +1,5 @@
+-keep class com.anydroid.ai.exec.ShizukuBridge { *; }
+-keep class com.anydroid.ai.exec.PlatformBridge { *; }
+-keep class rikka.shizuku.** { *; }
+-dontwarn org.conscrypt.**
+-dontwarn rikka.shizuku.**

@@ -1,0 +1,43 @@
+name: AnyDroid AI CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Run 3-Tier Unit Tests
+        run: gradle :app:testClassicDebugUnitTest :app:testLiteDebugUnitTest :app:testPlusDebugUnitTest --console=plain
+
+      - name: Assemble Classic / Lite / Plus APKs (Debug + Unsigned Release)
+        run: |
+          gradle :app:assembleClassicDebug :app:assembleLiteDebug :app:assemblePlusDebug --console=plain
+          gradle :app:assembleClassicRelease :app:assembleLiteRelease :app:assemblePlusRelease --console=plain
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: anydroid-ai-apks
+          path: |
+            app/build/outputs/apk/classic/release/*.apk
+            app/build/outputs/apk/lite/release/*.apk
+            app/build/outputs/apk/plus/release/*.apk
+            app/build/outputs/apk/classic/debug/*.apk
+            app/build/outputs/apk/lite/debug/*.apk
+            app/build/outputs/apk/plus/debug/*.apk
