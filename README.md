@@ -4,10 +4,14 @@
 >
 > 让十年前的老安卓（Android 4.4 KitKat）到最新 Android 16 旗舰机，都能装上极简、高权限的 AI 管理员终端。
 
+![CI](https://github.com/tyhjrtgyh-source/AnyDroid-AI/actions/workflows/build.yml/badge.svg)
+![Release](https://img.shields.io/github/v/release/tyhjrtgyh-source/AnyDroid-AI?color=blue&label=Download%20APK)
 ![Android](https://img.shields.io/badge/Android-4.4%20--%2016-3DDC84?logo=android&logoColor=white)
-![Lite APK](https://img.shields.io/badge/Lite%20APK-~116%20KB-blue)
+![Lite APK](https://img.shields.io/badge/Lite%20APK-125%20KB-blue)
 ![Pure Java](https://img.shields.io/badge/Stack-Pure%20Java%20%2B%20Native%20View-orange)
 ![License](https://img.shields.io/badge/License-MIT-green)
+
+> **Direct Download / 直接下载安装**：前往 **[Releases 页面](https://github.com/tyhjrtgyh-source/AnyDroid-AI/releases/latest)** 按手机系统版本选择 `Classic (4.4+)` / `Lite (7.0+)` / `Plus (8.0+)` 直接安装，无需自行编译。
 
 ---
 
