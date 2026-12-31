@@ -47,9 +47,11 @@
     <string name="sec_controls">执行控制与悬浮急停条</string>
     <string name="cb_floating">切出应用执行时显示顶部悬浮急停条</string>
     <string name="btn_overlay_perm">检查 / 授权悬浮窗权限</string>
-    <string name="lbl_max_steps">单任务最大步数 (5–50)</string>
-    <string name="lbl_timeout">单条命令默认超时秒数 (5–60)</string>
-    <string name="lbl_max_output">单条命令回传字符上限 (2000–32000)</string>
+    <string name="lbl_max_steps">单任务最大步数（0 = 不限步数，默认 0）</string>
+    <string name="lbl_timeout">单条命令默认超时秒数（5–300，默认 30）</string>
+    <string name="lbl_max_output">单条命令回传字符上限（2000–64000）</string>
+    <string name="sec_advanced_collapsed">▸ 高级选项（权限底座 / 步数 / 超时 / 提示词）</string>
+    <string name="sec_advanced_expanded">▾ 高级选项</string>
     <string name="sec_prompt">自定义系统提示词（留空则用内置速查）</string>
     <string name="btn_reset_prompt">恢复默认</string>
     <string name="hint_system_prompt">留空即自动使用内置 Android 管理员命令行速查提示词</string>
@@ -88,7 +90,9 @@
     <string name="notif_channel_name">万机 AI 执行状态</string>
     <string name="notif_running_init">正在执行任务…</string>
     <string name="notif_running_step">AI 执行中 · 第 %1$d/%2$d 步</string>
-    <string name="banner_running_step">AI 执行中 · 第 %1$d/%2$d 步（切出应用可点顶部悬浮条或通知栏急停）</string>
+    <string name="notif_running_step_unlimited">AI 自由执行中 · 第 %1$d 步</string>
+    <string name="banner_running_step">AI 执行中 · 第 %1$d/%2$d 步（随时可点停止）</string>
+    <string name="banner_running_step_unlimited">AI 自由执行中 · 第 %1$d 步（不限步数 · 随时可点停止）</string>
     <string name="copy_tool_btn">复制命令与输出</string>
     <string name="tool_no_output">(无输出)</string>
     <string name="new_session_title">新会话</string>

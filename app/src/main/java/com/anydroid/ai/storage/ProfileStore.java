@@ -273,14 +273,20 @@ public class ProfileStore {
     public String getExecMode() { return prefs.getString(KEY_EXEC_MODE, EXEC_AUTO); }
     public void setExecMode(String mode) { prefs.edit().putString(KEY_EXEC_MODE, mode != null ? mode : EXEC_AUTO).apply(); }
 
-    public int getMaxSteps() { return clamp(prefs.getInt(KEY_MAX_STEPS, 15), 5, 50); }
-    public void setMaxSteps(int steps) { prefs.edit().putInt(KEY_MAX_STEPS, clamp(steps, 5, 50)).apply(); }
+    public int getMaxSteps() {
+        int v = prefs.getInt(KEY_MAX_STEPS, 0);
+        return v <= 0 ? 0 : Math.min(v, 500);
+    }
+    public void setMaxSteps(int steps) {
+        int v = steps <= 0 ? 0 : Math.min(steps, 500);
+        prefs.edit().putInt(KEY_MAX_STEPS, v).apply();
+    }
 
-    public int getDefaultTimeoutSec() { return clamp(prefs.getInt(KEY_TIMEOUT_SEC, 15), 5, 60); }
-    public void setDefaultTimeoutSec(int sec) { prefs.edit().putInt(KEY_TIMEOUT_SEC, clamp(sec, 5, 60)).apply(); }
+    public int getDefaultTimeoutSec() { return clamp(prefs.getInt(KEY_TIMEOUT_SEC, 30), 5, 300); }
+    public void setDefaultTimeoutSec(int sec) { prefs.edit().putInt(KEY_TIMEOUT_SEC, clamp(sec, 5, 300)).apply(); }
 
-    public int getMaxOutputChars() { return clamp(prefs.getInt(KEY_MAX_OUTPUT_CHARS, 8000), 2000, 32000); }
-    public void setMaxOutputChars(int chars) { prefs.edit().putInt(KEY_MAX_OUTPUT_CHARS, clamp(chars, 2000, 32000)).apply(); }
+    public int getMaxOutputChars() { return clamp(prefs.getInt(KEY_MAX_OUTPUT_CHARS, 12000), 2000, 64000); }
+    public void setMaxOutputChars(int chars) { prefs.edit().putInt(KEY_MAX_OUTPUT_CHARS, clamp(chars, 2000, 64000)).apply(); }
 
     public boolean isFloatingBarEnabled() { return prefs.getBoolean(KEY_FLOATING_BAR, true); }
     public void setFloatingBarEnabled(boolean enabled) { prefs.edit().putBoolean(KEY_FLOATING_BAR, enabled).apply(); }

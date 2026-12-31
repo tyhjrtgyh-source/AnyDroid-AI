@@ -47,9 +47,11 @@
     <string name="sec_controls">Execution &amp; Floating Stop Bar</string>
     <string name="cb_floating">Show floating stop bar when running in background</string>
     <string name="btn_overlay_perm">Check / Grant Overlay Permission</string>
-    <string name="lbl_max_steps">Max Steps per Task (5–50)</string>
-    <string name="lbl_timeout">Default Command Timeout sec (5–60)</string>
-    <string name="lbl_max_output">Max Command Output Chars (2000–32000)</string>
+    <string name="lbl_max_steps">Max Steps per Task (0 = Unlimited, default 0)</string>
+    <string name="lbl_timeout">Default Command Timeout sec (5–300, default 30)</string>
+    <string name="lbl_max_output">Max Command Output Chars (2000–64000)</string>
+    <string name="sec_advanced_collapsed">▸ Advanced Options (Privilege / Steps / Timeout / Prompt)</string>
+    <string name="sec_advanced_expanded">▾ Advanced Options</string>
     <string name="sec_prompt">Custom System Prompt (blank = built-in)</string>
     <string name="btn_reset_prompt">Reset</string>
     <string name="hint_system_prompt">Leave blank to use built-in Android administrator command reference</string>
@@ -88,7 +90,9 @@
     <string name="notif_channel_name">AnyDroid AI Task Status</string>
     <string name="notif_running_init">Running task…</string>
     <string name="notif_running_step">AI running · Step %1$d/%2$d</string>
-    <string name="banner_running_step">AI running · Step %1$d/%2$d (tap Stop or notification to abort)</string>
+    <string name="notif_running_step_unlimited">AI running · Step %1$d</string>
+    <string name="banner_running_step">AI running · Step %1$d/%2$d (tap Stop to abort)</string>
+    <string name="banner_running_step_unlimited">AI running · Step %1$d (unlimited · tap Stop to abort)</string>
     <string name="copy_tool_btn">Copy command &amp; output</string>
     <string name="tool_no_output">(no output)</string>
     <string name="new_session_title">New Chat</string>

@@ -255,4 +255,42 @@ public class AgentEngineTest {
         assertEquals(65, finalMsg.completionTokens);
         assertEquals(1200L, finalMsg.durationMs);
     }
+
+    @Test
+    public void testUnlimitedStepsWhenMaxStepsIsZeroRunsBeyondTwentySteps() {
+        final AtomicInteger turn = new AtomicInteger(0);
+        OpenAiClient longTaskClient = new OpenAiClient() {
+            @Override
+            public OpenAiResponse chatCompletion(ApiProfile p, JSONArray msgs, boolean includeTools, AtomicBoolean cancel) {
+                int t = turn.incrementAndGet();
+                if (t <= 22) {
+                    String id = "call_" + t;
+                    ToolCall tc = new ToolCall(id, "run_shell", "{\"command\":\"echo step" + t + "\"}");
+                    String raw = "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"" + id
+                            + "\",\"type\":\"function\",\"function\":{\"name\":\"run_shell\",\"arguments\":\"{\\\"command\\\":\\\"echo step" + t + "\\\"}\"}}]}";
+                    return OpenAiResponse.ok(200, "", "", raw, Collections.singletonList(tc));
+                }
+                return OpenAiResponse.ok(200, "22步任务全部完成", "", "{\"role\":\"assistant\",\"content\":\"22步任务全部完成\"}",
+                        Collections.<ToolCall>emptyList());
+            }
+        };
+        ShellExecutor fakeExec = new ShellExecutor() {
+            @Override public String getModeName() { return "Root"; }
+            @Override public boolean isAvailable() { return true; }
+            @Override public ExecResult exec(String cmd, int timeoutSec, AtomicBoolean cancelFlag) {
+                return ExecResult.ok("ok", 2);
+            }
+        };
+
+        final List<ChatMessage> appended = new ArrayList<>();
+        new AgentEngine(longTaskClient).runTask(dummyProfile(), 1L, new ArrayList<ChatMessage>(), "long autonomous task", fakeExec,
+                0, 30, 12000, "SYS", new AtomicBoolean(false), new AgentCallback() {
+                    @Override public void onStepStart(int step, int maxSteps) {}
+                    @Override public void onMessageAppended(ChatMessage msg) { appended.add(msg); }
+                    @Override public void onFinished(String statusText) {}
+                });
+
+        assertEquals(23, turn.get());
+        assertEquals("22步任务全部完成", appended.get(appended.size() - 1).content);
+    }
 }

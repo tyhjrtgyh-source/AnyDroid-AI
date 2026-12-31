@@ -54,7 +54,7 @@ public class ShizukuBridge implements ShellExecutor {
     @Override
     public ExecResult exec(String command, int timeoutSec, AtomicBoolean cancelFlag) {
         long start = System.currentTimeMillis();
-        int safeTimeout = Math.max(1, Math.min(60, timeoutSec));
+        int safeTimeout = Math.max(1, Math.min(300, timeoutSec));
         Process proc = null;
         try {
             // Invoke Shizuku.newProcess via reflection to remain compatible across Shizuku 13.x versions

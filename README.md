@@ -7,7 +7,7 @@
 ![CI](https://github.com/tyhjrtgyh-source/AnyDroid-AI/actions/workflows/build.yml/badge.svg)
 ![Release](https://img.shields.io/github/v/release/tyhjrtgyh-source/AnyDroid-AI?color=blue&label=Download%20APK)
 ![Android](https://img.shields.io/badge/Android-4.4%20--%2016-3DDC84?logo=android&logoColor=white)
-![Lite APK](https://img.shields.io/badge/Lite%20APK-125%20KB-blue)
+![Lite APK](https://img.shields.io/badge/Lite%20APK-117%20KB-blue)
 ![Pure Java](https://img.shields.io/badge/Stack-Pure%20Java%20%2B%20Native%20View-orange)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
@@ -45,11 +45,9 @@ Single codebase, zero bloated frameworks, tailored for every generation of Andro
 - **Clean Token & Latency Footer**: Every final reply displays `↑prompt ↓completion · latency` (automatically aggregated across multi-step tool loops); slim status strip tracks `Ctx X/20 · total tok`.
 - **Thinking Effort & Collapsible Reasoning**: Switch `Auto / Off / Low / Med / High` (`reasoning_effort` & `enable_thinking` compatible) from the status strip; `reasoning_content` renders collapsed by default.
 
-### 3. Administrator Terminal & Self-Growing `SKILL.md` Ecosystem / 管理员终端与自造技能生态
-- **Persistent Shell + Background Jobs + `!cmd` Zero-Token Direct Mode**: Preserves working directory (`cwd`) and extra `PATH` (`toybox` / `busybox` / `sqlite3` / Termux); prefix `!` in chat (e.g. `!dumpsys battery`) to execute locally with **0 API tokens** while keeping output in AI context.
-- **Safe File I/O + Auto Rollback**: `read_file` & `write_file` avoid shell escaping bugs and automatically snapshot existing files before overwrite (`rollback_action` to list/restore).
-- **5 Built-in Admin Skills + AI `save_skill`**: Ships with App Governance, Battery/Magisk Guard, System Deep Control (notifications/Intent/DPI), Net/Firewall Diagnostics, and Legacy KitKat Rescue; AI can save working workflows via `save_skill` into reusable `SKILL.md + .sh` packs (clipboard share & permissionless `.md` import via `ACTION_OPEN_DOCUMENT`).
-- **Collapsible Quick Chips**: Single-tap fills input (anti-misclick); long-press sends immediately or deletes.
+### 3. Minimalist UI, Maximum Freedom / 外简内放 · 自由高权限终端
+- **Zero Clutter**: Clean 2-bar chat UI (top bar + calm `+` drawer for thinking effort, quick commands, optional `SKILL.md` cards, usage stats & shell reset); advanced settings stay collapsed by default.
+- **Unrestricted Execution Space**: Default **unlimited autonomous steps** (`0`, stop anytime via red Stop button / floating bar / notification), **60-message goal-pinning context** (never forgets your original objective during 30+ step runs), up to **300s** command timeout, persistent working directory (`cwd`), auto-detected `PATH` (`toybox` / `busybox` / `sqlite3` / Termux), and `!cmd` zero-token direct shell mode.
 
 ### 4. Themes & Bilingual UI / 三主题与中英双语
 - **Dark / Light / OLED Black** themes, **Small / Medium / Large** font scale, and live **Follow System / 简体中文 / English** language switching.

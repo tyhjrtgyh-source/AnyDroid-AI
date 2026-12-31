@@ -123,4 +123,30 @@ public class ContextCompactorTest {
         assertTrue(msgs.getJSONObject(4).getString("content").contains("INTERRUPTED"));
         assertEquals("user", msgs.getJSONObject(5).getString("role"));
     }
+
+    @Test
+    public void testPinsActiveUserGoalDuringVeryLongToolRunWithoutOrphanTools() throws Exception {
+        List<ChatMessage> history = new ArrayList<>();
+        history.add(ChatMessage.user(1L, "ORIGINAL_GOAL_MUST_NOT_BE_FORGOTTEN"));
+        for (int i = 0; i < 35; i++) {
+            String cid = "c_" + i;
+            String raw = "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"" + cid
+                    + "\",\"type\":\"function\",\"function\":{\"name\":\"run_shell\",\"arguments\":\"{\\\"command\\\":\\\"step " + i + "\\\"}\"}}]}";
+            history.add(ChatMessage.assistantRaw(1L, "", raw));
+            history.add(ChatMessage.tool(1L, cid, "run_shell", "step " + i, "out " + i, 0));
+        }
+
+        // 71 messages total, limit 20 -> must keep pinned user goal + recent valid assistant/tool pairs, <= 22 messages total
+        JSONArray msgs = ContextCompactor.buildApiMessages("SYS", history, 20, 6);
+        assertEquals("system", msgs.getJSONObject(0).getString("role"));
+        assertEquals("user", msgs.getJSONObject(1).getString("role"));
+        assertEquals("ORIGINAL_GOAL_MUST_NOT_BE_FORGOTTEN", msgs.getJSONObject(1).getString("content"));
+        assertTrue("Long tool run should be bounded near limit, got " + msgs.length(), msgs.length() <= 23);
+        for (int i = 1; i < msgs.length(); i++) {
+            if ("tool".equals(msgs.getJSONObject(i).getString("role"))) {
+                String prevRole = msgs.getJSONObject(i - 1).getString("role");
+                assertTrue("No orphan tool allowed at " + i, "assistant".equals(prevRole) || "tool".equals(prevRole));
+            }
+        }
+    }
 }

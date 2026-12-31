@@ -155,7 +155,7 @@ public class OpenAiClientTest {
 
         JSONObject req = new JSONObject(capturedBody.get());
         assertTrue(req.has("tools"));
-        assertTrue("Admin toolset should expose run_shell and companion tools", req.getJSONArray("tools").length() >= 6);
+        assertEquals("Pure minimal mode exposes only the single universal run_shell tool", 1, req.getJSONArray("tools").length());
         assertEquals("run_shell", req.getJSONArray("tools").getJSONObject(0).getJSONObject("function").getString("name"));
         assertEquals(0.3, req.getDouble("temperature"), 0.001);
         assertEquals(1024, req.getInt("max_tokens"));

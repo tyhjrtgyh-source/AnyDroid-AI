@@ -6,7 +6,7 @@
     android:background="@color/bg_main"
     android:orientation="vertical">
 
-    <!-- Top Bar (4 buttons fixed for 360dp small screen) -->
+    <!-- Top Bar: Clean 4 buttons only -->
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
@@ -78,57 +78,7 @@
         android:layout_height="1dp"
         android:background="@color/divider" />
 
-    <!-- Slim Status & Quick-Control Strip -->
-    <LinearLayout
-        android:id="@+id/statusStrip"
-        android:layout_width="match_parent"
-        android:layout_height="30dp"
-        android:background="@color/bg_bar"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingLeft="10dp"
-        android:paddingRight="10dp">
-
-        <TextView
-            android:id="@+id/tvUsageStrip"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/text_muted"
-            android:textSize="11sp" />
-
-        <TextView
-            android:id="@+id/btnThinking"
-            android:layout_width="wrap_content"
-            android:layout_height="22dp"
-            android:layout_marginLeft="6dp"
-            android:gravity="center"
-            android:paddingLeft="8dp"
-            android:paddingRight="8dp"
-            android:textColor="@color/text_primary"
-            android:textSize="11sp" />
-
-        <TextView
-            android:id="@+id/btnSkills"
-            android:layout_width="wrap_content"
-            android:layout_height="22dp"
-            android:layout_marginLeft="6dp"
-            android:gravity="center"
-            android:paddingLeft="8dp"
-            android:paddingRight="8dp"
-            android:textColor="@color/text_primary"
-            android:textSize="11sp" />
-    </LinearLayout>
-
-    <View
-        android:id="@+id/divStrip"
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/divider" />
-
-    <!-- Running status strip -->
+    <!-- Running status strip (only visible while executing) -->
     <TextView
         android:id="@+id/tvRunBanner"
         android:layout_width="match_parent"
@@ -142,7 +92,7 @@
         android:textSize="12sp"
         android:visibility="gone" />
 
-    <!-- Chat List -->
+    <!-- Spacious Chat List -->
     <ListView
         android:id="@+id/listMessages"
         android:layout_width="match_parent"
@@ -161,45 +111,7 @@
         android:layout_height="1dp"
         android:background="@color/divider" />
 
-    <!-- Collapsible Quick Chips Strip -->
-    <LinearLayout
-        android:id="@+id/chipsBar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/bg_bar"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingLeft="8dp"
-        android:paddingTop="5dp"
-        android:paddingRight="8dp"
-        android:paddingBottom="2dp">
-
-        <TextView
-            android:id="@+id/btnToggleChips"
-            android:layout_width="24dp"
-            android:layout_height="24dp"
-            android:gravity="center"
-            android:text="▾"
-            android:textColor="@color/text_muted"
-            android:textSize="12sp" />
-
-        <HorizontalScrollView
-            android:id="@+id/scrollChips"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="4dp"
-            android:layout_weight="1"
-            android:scrollbars="none">
-
-            <LinearLayout
-                android:id="@+id/containerChips"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal" />
-        </HorizontalScrollView>
-    </LinearLayout>
-
-    <!-- Input Bar -->
+    <!-- Minimal Input Bar: [+] [Input] [Send/Stop] -->
     <LinearLayout
         android:id="@+id/bottomBar"
         android:layout_width="match_parent"
@@ -208,6 +120,17 @@
         android:gravity="bottom"
         android:orientation="horizontal"
         android:padding="8dp">
+
+        <TextView
+            android:id="@+id/btnMore"
+            android:layout_width="38dp"
+            android:layout_height="40dp"
+            android:layout_marginRight="6dp"
+            android:background="@drawable/bg_pill"
+            android:gravity="center"
+            android:text="+"
+            android:textColor="@color/text_primary"
+            android:textSize="19sp" />
 
         <EditText
             android:id="@+id/etInput"
@@ -231,12 +154,12 @@
             android:id="@+id/btnSend"
             android:layout_width="wrap_content"
             android:layout_height="40dp"
-            android:layout_marginLeft="8dp"
+            android:layout_marginLeft="6dp"
             android:background="@drawable/bg_bubble_user"
             android:gravity="center"
-            android:minWidth="62dp"
-            android:paddingLeft="14dp"
-            android:paddingRight="14dp"
+            android:minWidth="58dp"
+            android:paddingLeft="13dp"
+            android:paddingRight="13dp"
             android:text="@string/btn_send"
             android:textColor="#FFFFFF"
             android:textSize="14sp"

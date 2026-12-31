@@ -65,83 +65,24 @@ public class OpenAiClient {
     }
 
     public static JSONArray buildRunShellToolSpec() throws JSONException {
-        JSONArray tools = new JSONArray();
-
-        // 1. run_shell (with persistent cwd & optional background mode)
-        tools.put(makeTool("run_shell",
-                "Run an administrator sh command via Root or Shizuku (preserves working directory across calls).",
-                new JSONObject()
-                        .put("command", new JSONObject().put("type", "string").put("description", "Full sh command string"))
-                        .put("timeout_sec", new JSONObject().put("type", "integer").put("description", "Timeout seconds (default 15, max 60)"))
-                        .put("background", new JSONObject().put("type", "boolean").put("description", "Set true to run long task in background and return job_id")),
-                new JSONArray().put("command")));
-
-        // 2. bg_job
-        tools.put(makeTool("bg_job",
-                "Manage background shell jobs: list running jobs, inspect logs, or kill a job.",
-                new JSONObject()
-                        .put("action", new JSONObject().put("type", "string").put("description", "list | logs | kill"))
-                        .put("job_id", new JSONObject().put("type", "string").put("description", "Target job_id for logs/kill")),
-                new JSONArray().put("action")));
-
-        // 3. read_file
-        tools.put(makeTool("read_file",
-                "Safely read a text file on the device with administrator privileges.",
-                new JSONObject()
-                        .put("path", new JSONObject().put("type", "string").put("description", "Absolute file path"))
-                        .put("max_bytes", new JSONObject().put("type", "integer").put("description", "Max bytes to read (default 8000)")),
-                new JSONArray().put("path")));
-
-        // 4. write_file
-        tools.put(makeTool("write_file",
-                "Safely write UTF-8 text content to a file without shell escaping issues; auto-saves rollback snapshot first.",
-                new JSONObject()
-                        .put("path", new JSONObject().put("type", "string").put("description", "Absolute file path"))
-                        .put("content", new JSONObject().put("type", "string").put("description", "Full file content"))
-                        .put("backup", new JSONObject().put("type", "boolean").put("description", "Auto-backup existing file before overwrite (default true)")),
-                new JSONArray().put("path").put("content")));
-
-        // 5. rollback_action
-        tools.put(makeTool("rollback_action",
-                "List file backup snapshots or restore a previous snapshot by snapshot_id.",
-                new JSONObject()
-                        .put("action", new JSONObject().put("type", "string").put("description", "list | restore"))
-                        .put("snapshot_id", new JSONObject().put("type", "string").put("description", "Snapshot ID to restore")),
-                new JSONArray().put("action")));
-
-        // 6. read_skill
-        tools.put(makeTool("read_skill",
-                "Read full SKILL.md instructions and script path for a skill from the catalog.",
-                new JSONObject()
-                        .put("id", new JSONObject().put("type", "string").put("description", "Skill ID from catalog")),
-                new JSONArray().put("id")));
-
-        // 7. save_skill
-        tools.put(makeTool("save_skill",
-                "Save a reusable SKILL.md (and optional .sh script) into the local skill library.",
-                new JSONObject()
-                        .put("id", new JSONObject().put("type", "string").put("description", "Short kebab-case skill ID"))
-                        .put("title", new JSONObject().put("type", "string").put("description", "Human-readable title"))
-                        .put("description", new JSONObject().put("type", "string").put("description", "One-line summary"))
-                        .put("content", new JSONObject().put("type", "string").put("description", "Markdown instructions"))
-                        .put("script_sh", new JSONObject().put("type", "string").put("description", "Optional sh script content")),
-                new JSONArray().put("id").put("title").put("description").put("content")));
-
-        return tools;
-    }
-
-    private static JSONObject makeTool(String name, String desc, JSONObject props, JSONArray required) throws JSONException {
+        JSONObject cmdProp = new JSONObject()
+                .put("type", "string")
+                .put("description", "Full sh command string (supports pipes, scripts, cd, background nohup, etc.)");
+        JSONObject timeoutProp = new JSONObject()
+                .put("type", "integer")
+                .put("description", "Command timeout in seconds (default 30, max 300)");
+        JSONObject props = new JSONObject()
+                .put("command", cmdProp)
+                .put("timeout_sec", timeoutProp);
         JSONObject params = new JSONObject()
                 .put("type", "object")
                 .put("properties", props)
-                .put("required", required);
+                .put("required", new JSONArray().put("command"));
         JSONObject fn = new JSONObject()
-                .put("name", name)
-                .put("description", desc)
+                .put("name", "run_shell")
+                .put("description", "Run any administrator sh command on this Android device (Root / Shizuku / A11y). Working directory is preserved across calls.")
                 .put("parameters", params);
-        return new JSONObject()
-                .put("type", "function")
-                .put("function", fn);
+        return new JSONArray().put(new JSONObject().put("type", "function").put("function", fn));
     }
 
     public OpenAiResponse testConnection(ApiProfile profile) {

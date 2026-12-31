@@ -59,6 +59,9 @@ public class SettingsActivity extends Activity {
     private LinearLayout containerProfiles;
     private View cardAppearance;
     private View cardControls;
+    private TextView btnToggleAdvanced;
+    private View containerAdvanced;
+    private boolean advancedExpanded = false;
     private RadioGroup rgTheme;
     private RadioGroup rgFont;
     private RadioGroup rgLang;
@@ -95,6 +98,16 @@ public class SettingsActivity extends Activity {
         containerProfiles = (LinearLayout) findViewById(R.id.containerProfiles);
         cardAppearance = findViewById(R.id.cardAppearance);
         cardControls = findViewById(R.id.cardControls);
+        btnToggleAdvanced = (TextView) findViewById(R.id.btnToggleAdvanced);
+        containerAdvanced = findViewById(R.id.containerAdvanced);
+        btnToggleAdvanced.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                advancedExpanded = !advancedExpanded;
+                containerAdvanced.setVisibility(advancedExpanded ? View.VISIBLE : View.GONE);
+                btnToggleAdvanced.setText(advancedExpanded ? R.string.sec_advanced_expanded : R.string.sec_advanced_collapsed);
+            }
+        });
         rgTheme = (RadioGroup) findViewById(R.id.rgTheme);
         rgFont = (RadioGroup) findViewById(R.id.rgFont);
         rgLang = (RadioGroup) findViewById(R.id.rgLang);
@@ -225,6 +238,8 @@ public class SettingsActivity extends Activity {
         btnExportProviders.setTextColor(palette.textPrimary);
 
         cardAppearance.setBackground(ThemePalette.rounded(this, palette.bgCardTool, palette.border, 10f));
+        btnToggleAdvanced.setBackground(ThemePalette.rounded(this, palette.bgCardTool, palette.border, 10f));
+        btnToggleAdvanced.setTextColor(palette.accent);
         rgExecMode.setBackground(ThemePalette.rounded(this, palette.bgCardTool, palette.border, 10f));
         cardControls.setBackground(ThemePalette.rounded(this, palette.bgCardTool, palette.border, 10f));
         btnOverlayPerm.setBackground(ThemePalette.rounded(this, palette.bgPill, palette.border, 10f));
@@ -266,9 +281,9 @@ public class SettingsActivity extends Activity {
         else store.setExecMode(ProfileStore.EXEC_AUTO);
 
         store.setFloatingBarEnabled(cbFloatingBar.isChecked());
-        store.setMaxSteps(parseIntOr(etMaxSteps.getText().toString(), 15));
-        store.setDefaultTimeoutSec(parseIntOr(etTimeout.getText().toString(), 15));
-        store.setMaxOutputChars(parseIntOr(etMaxOutput.getText().toString(), 8000));
+        store.setMaxSteps(parseIntOr(etMaxSteps.getText().toString(), 0));
+        store.setDefaultTimeoutSec(parseIntOr(etTimeout.getText().toString(), 30));
+        store.setMaxOutputChars(parseIntOr(etMaxOutput.getText().toString(), 12000));
         store.setSystemPrompt(etSystemPrompt.getText().toString());
         Toast.makeText(this, R.string.toast_saved, Toast.LENGTH_SHORT).show();
     }

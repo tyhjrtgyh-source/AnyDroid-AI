@@ -36,7 +36,7 @@ public class SkillStore {
                         + "- 提取已装 APK：`pm path <pkg>` 后 `cp <apk_path> /sdcard/Download/<pkg>.apk`\n"
                         + "- 权限与后台限制：`appops set <pkg> RUN_IN_BACKGROUND ignore`（Android 7+）\n"
                         + "- 强停与清缓存：`am force-stop <pkg>`；清理缓存前务必核对包名，禁止误清用户数据。",
-                "", true, true));
+                "", false, true));
 
         addBuiltIn(new SkillCard(
                 "battery-magisk",
@@ -47,7 +47,7 @@ public class SkillStore {
                         + "- 耗电唤醒排查：`dumpsys batterystats --charged | head -n 60`\n"
                         + "- 编写 Magisk 开机脚本：优先使用 `write_file` 写入 `/data/adb/service.d/<name>.sh`（自动生成回滚快照），然后 `chmod 755 <path>`\n"
                         + "- 任何修改系统或 Magisk 脚本的操作，若异常可通过 `rollback_action` 还原。",
-                "", true, true));
+                "", false, true));
 
         addBuiltIn(new SkillCard(
                 "system-deep-control",
@@ -59,7 +59,7 @@ public class SkillStore {
                         + "- Intent 直达页面：`am start -a android.intent.action.VIEW -d '<uri>'` 或 `am start -n <pkg>/<activity>`\n"
                         + "- 分辨率与 DPI：`wm size` / `wm density`（改完随时 `wm size reset && wm density reset` 恢复）\n"
                         + "- 按键模拟（专治老机坏键）：电源 `input keyevent 26`、亮屏 `224`、返回 `4`、主页 `3`、音量 `24/25`。",
-                "", true, true));
+                "", false, true));
 
         addBuiltIn(new SkillCard(
                 "net-firewall-diag",
@@ -82,7 +82,7 @@ public class SkillStore {
                         + "- 缺少 `grep -E` 时改用 `busybox grep -E` 或简单 `grep` 管道；缺少 `head -n` 时改用 `sed -n '1,40p'`；\n"
                         + "- 读屏防截断：`uiautomator dump /data/local/tmp/ui.xml && cat /data/local/tmp/ui.xml`\n"
                         + "- 老机减负：`settings put global window_animation_scale 0; settings put global transition_animation_scale 0`。",
-                "", true, true));
+                "", false, true));
     }
 
     private void addBuiltIn(SkillCard card) {
@@ -214,11 +214,21 @@ public class SkillStore {
         for (SkillCard c : listAll()) {
             if (!c.enabled) continue;
             if (sb.length() == 0) {
-                sb.append("\n[可用技能卡目录] 需要时调用 read_skill(id) 读取详细步骤；跑通新套路可调用 save_skill 沉淀复用：\n");
+                sb.append("\n[可用技能卡目录]：\n");
             }
             sb.append("- ").append(c.id).append("（").append(c.title).append("）：").append(c.summary).append('\n');
         }
         return sb.toString();
+    }
+
+    public synchronized String buildEnabledFullPrompt() {
+        StringBuilder sb = new StringBuilder();
+        for (SkillCard c : listAll()) {
+            if (!c.enabled) continue;
+            sb.append("### ").append(c.title).append('\n')
+                    .append(c.markdownContent).append("\n\n");
+        }
+        return sb.toString().trim();
     }
 
     public static String exportToMarkdown(SkillCard card) {

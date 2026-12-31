@@ -23,7 +23,7 @@ public class RootExecutor implements ShellExecutor {
     @Override
     public ExecResult exec(String command, int timeoutSec, AtomicBoolean cancelFlag) {
         long start = System.currentTimeMillis();
-        int safeTimeout = Math.max(1, Math.min(60, timeoutSec));
+        int safeTimeout = Math.max(1, Math.min(300, timeoutSec));
         Process proc = null;
         try {
             ProcessBuilder pb = new ProcessBuilder("su", "-c", "sh");

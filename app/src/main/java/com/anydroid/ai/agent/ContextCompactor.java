@@ -25,23 +25,8 @@ public final class ContextCompactor {
             return result;
         }
 
-        int limit = Math.max(1, maxMessages);
-        int start = Math.max(0, history.size() - limit);
-        int alignedStart = start;
-        while (alignedStart < history.size() && !ChatMessage.ROLE_USER.equals(history.get(alignedStart).role)) {
-            alignedStart++;
-        }
-        if (alignedStart >= history.size()) {
-            alignedStart = start;
-            while (alignedStart > 0 && !ChatMessage.ROLE_USER.equals(history.get(alignedStart).role)) {
-                alignedStart--;
-            }
-        }
-
-        List<ChatMessage> slice = new ArrayList<>();
-        for (int i = alignedStart; i < history.size(); i++) {
-            slice.add(history.get(i));
-        }
+        int limit = Math.max(2, maxMessages);
+        List<ChatMessage> slice = selectWindowPreservingGoal(history, limit);
 
         int totalTools = 0;
         for (ChatMessage m : slice) {
@@ -52,7 +37,6 @@ public final class ContextCompactor {
         int compressBeforeToolIndex = Math.max(0, totalTools - Math.max(0, keepRecentToolCount));
         int seenTools = 0;
 
-        // Track expected tool_call_ids from the previous assistant(tool_calls) message to prevent dangling HTTP 400
         Set<String> pendingToolIds = new LinkedHashSet<>();
 
         for (ChatMessage m : slice) {
@@ -103,6 +87,47 @@ public final class ContextCompactor {
             flushInterruptedToolStubs(result, pendingToolIds);
         }
         return result;
+    }
+
+    /**
+     * Keeps history bounded near `limit` while ALWAYS preserving the active user goal
+     * (even during 30+ step autonomous tool loops) and never starting mid-tool-response.
+     */
+    private static List<ChatMessage> selectWindowPreservingGoal(List<ChatMessage> history, int limit) {
+        if (history.size() <= limit) {
+            return new ArrayList<>(history);
+        }
+
+        int start = history.size() - limit;
+        int alignedUser = start;
+        while (alignedUser < history.size() && !ChatMessage.ROLE_USER.equals(history.get(alignedUser).role)) {
+            alignedUser++;
+        }
+        if (alignedUser < history.size()) {
+            List<ChatMessage> slice = new ArrayList<>();
+            for (int i = alignedUser; i < history.size(); i++) {
+                slice.add(history.get(i));
+            }
+            return slice;
+        }
+
+        // Single long turn exceeds `limit`: pin the active user message and keep the tail aligned on an assistant turn
+        int activeUserIdx = start;
+        while (activeUserIdx > 0 && !ChatMessage.ROLE_USER.equals(history.get(activeUserIdx).role)) {
+            activeUserIdx--;
+        }
+
+        int tailStart = Math.max(activeUserIdx + 1, history.size() - (limit - 1));
+        while (tailStart < history.size() && ChatMessage.ROLE_TOOL.equals(history.get(tailStart).role)) {
+            tailStart++;
+        }
+
+        List<ChatMessage> slice = new ArrayList<>();
+        slice.add(history.get(activeUserIdx));
+        for (int i = tailStart; i < history.size(); i++) {
+            slice.add(history.get(i));
+        }
+        return slice;
     }
 
     private static void flushInterruptedToolStubs(JSONArray out, Set<String> pendingIds) throws JSONException {

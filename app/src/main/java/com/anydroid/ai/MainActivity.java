@@ -15,7 +15,6 @@ import android.os.Bundle;
 import android.view.View;
 import android.widget.CheckBox;
 import android.widget.EditText;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
@@ -25,9 +24,7 @@ import com.anydroid.ai.agent.AgentEngine;
 import com.anydroid.ai.agent.AgentService;
 import com.anydroid.ai.exec.ExecutorManager;
 import com.anydroid.ai.exec.PlatformBridge;
-import com.anydroid.ai.exec.RollbackStore;
 import com.anydroid.ai.exec.ShellExecutor;
-import com.anydroid.ai.exec.ToolboxManager;
 import com.anydroid.ai.model.ApiProfile;
 import com.anydroid.ai.model.ApiProvider;
 import com.anydroid.ai.model.ChatMessage;
@@ -57,27 +54,18 @@ public class MainActivity extends Activity implements AgentService.UiListener {
     private ChatDbHelper dbHelper;
     private SkillStore skillStore;
     private ChipStore chipStore;
-    private RollbackStore rollbackStore;
     private final ExecutorManager executorManager = new ExecutorManager();
 
     private View rootMain;
     private View topBar;
-    private View statusStrip;
-    private View chipsBar;
     private View bottomBar;
     private View divTop;
-    private View divStrip;
     private View divBottom;
     private TextView btnSessions;
     private TextView btnProfile;
     private TextView btnPrivStatus;
     private TextView btnSettings;
-    private TextView tvUsageStrip;
-    private TextView btnThinking;
-    private TextView btnSkills;
-    private TextView btnToggleChips;
-    private HorizontalScrollView scrollChips;
-    private LinearLayout containerChips;
+    private TextView btnMore;
     private TextView tvRunBanner;
     private ListView listMessages;
     private EditText etInput;
@@ -104,7 +92,6 @@ public class MainActivity extends Activity implements AgentService.UiListener {
         dbHelper = ChatDbHelper.getInstance(this);
         skillStore = new SkillStore(new File(getFilesDir(), "skills"));
         chipStore = new ChipStore(this);
-        rollbackStore = new RollbackStore(new File(getFilesDir(), "rollback"));
         appliedLang = profileStore.getAppLanguage();
 
         if (Build.VERSION.SDK_INT >= 33
@@ -114,22 +101,14 @@ public class MainActivity extends Activity implements AgentService.UiListener {
 
         rootMain = findViewById(R.id.rootMain);
         topBar = findViewById(R.id.topBar);
-        statusStrip = findViewById(R.id.statusStrip);
-        chipsBar = findViewById(R.id.chipsBar);
         bottomBar = findViewById(R.id.bottomBar);
         divTop = findViewById(R.id.divTop);
-        divStrip = findViewById(R.id.divStrip);
         divBottom = findViewById(R.id.divBottom);
         btnSessions = (TextView) findViewById(R.id.btnSessions);
         btnProfile = (TextView) findViewById(R.id.btnProfile);
         btnPrivStatus = (TextView) findViewById(R.id.btnPrivStatus);
         btnSettings = (TextView) findViewById(R.id.btnSettings);
-        tvUsageStrip = (TextView) findViewById(R.id.tvUsageStrip);
-        btnThinking = (TextView) findViewById(R.id.btnThinking);
-        btnSkills = (TextView) findViewById(R.id.btnSkills);
-        btnToggleChips = (TextView) findViewById(R.id.btnToggleChips);
-        scrollChips = (HorizontalScrollView) findViewById(R.id.scrollChips);
-        containerChips = (LinearLayout) findViewById(R.id.containerChips);
+        btnMore = (TextView) findViewById(R.id.btnMore);
         tvRunBanner = (TextView) findViewById(R.id.tvRunBanner);
         listMessages = (ListView) findViewById(R.id.listMessages);
         etInput = (EditText) findViewById(R.id.etInput);
@@ -152,17 +131,8 @@ public class MainActivity extends Activity implements AgentService.UiListener {
                 startActivity(new Intent(MainActivity.this, SettingsActivity.class));
             }
         });
-        btnThinking.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showThinkingPicker(); }
-        });
-        btnSkills.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showSkillsAndAdminDialog(); }
-        });
-        btnToggleChips.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                profileStore.setChipsVisible(!profileStore.isChipsVisible());
-                renderQuickChips();
-            }
+        btnMore.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showQuickMenuDialog(); }
         });
         btnSend.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { onSendOrStopClick(); }
@@ -208,8 +178,6 @@ public class MainActivity extends Activity implements AgentService.UiListener {
         });
         applyThemeAndTypography();
         refreshActiveProfileLabel();
-        refreshStatusStrip();
-        renderQuickChips();
         if (!privilegeProbed) {
             refreshPrivilegeAsync(false);
         } else {
@@ -232,11 +200,8 @@ public class MainActivity extends Activity implements AgentService.UiListener {
 
         rootMain.setBackgroundColor(palette.bgMain);
         topBar.setBackgroundColor(palette.bgBar);
-        statusStrip.setBackgroundColor(palette.bgStrip);
-        chipsBar.setBackgroundColor(palette.bgBar);
         bottomBar.setBackgroundColor(palette.bgBar);
         divTop.setBackgroundColor(palette.divider);
-        divStrip.setBackgroundColor(palette.divider);
         divBottom.setBackgroundColor(palette.divider);
 
         btnSessions.setBackground(ThemePalette.rounded(this, palette.bgPill, palette.border, 10f));
@@ -246,13 +211,8 @@ public class MainActivity extends Activity implements AgentService.UiListener {
         btnPrivStatus.setBackground(ThemePalette.rounded(this, palette.bgPill, palette.border, 10f));
         btnSettings.setBackground(ThemePalette.rounded(this, palette.bgPill, palette.border, 10f));
         btnSettings.setTextColor(palette.textPrimary);
-
-        tvUsageStrip.setTextColor(palette.textMuted);
-        btnThinking.setBackground(ThemePalette.rounded(this, palette.bgPill, palette.border, 8f));
-        btnThinking.setTextColor(palette.textPrimary);
-        btnSkills.setBackground(ThemePalette.rounded(this, palette.bgPill, palette.border, 8f));
-        btnSkills.setTextColor(palette.textPrimary);
-        btnToggleChips.setTextColor(palette.textMuted);
+        btnMore.setBackground(ThemePalette.rounded(this, palette.bgPill, palette.border, 12f));
+        btnMore.setTextColor(palette.textPrimary);
 
         etInput.setBackground(ThemePalette.rounded(this, palette.bgInput, palette.border, 14f));
         etInput.setTextColor(palette.textPrimary);
@@ -261,107 +221,7 @@ public class MainActivity extends Activity implements AgentService.UiListener {
 
         adapter.applyTheme(palette, bodySp);
         renderPrivilegeBadge();
-        renderQuickChips();
         updateSendButtonStyle(AgentService.isRunning());
-    }
-
-    private void renderQuickChips() {
-        boolean visible = profileStore.isChipsVisible();
-        btnToggleChips.setText(visible ? "▾" : "▸");
-        scrollChips.setVisibility(visible ? View.VISIBLE : View.GONE);
-        if (!visible) return;
-
-        containerChips.removeAllViews();
-        float d = getResources().getDisplayMetrics().density;
-        for (final QuickChip chip : chipStore.listAll()) {
-            TextView tv = new TextView(this);
-            tv.setText(chip.label);
-            tv.setTextSize(11.5f);
-            tv.setTextColor(chip.prompt.startsWith("!") ? palette.green : palette.textPrimary);
-            tv.setBackground(ThemePalette.rounded(this, palette.bgPill, palette.border, 11f));
-            tv.setPadding((int) (9 * d), (int) (4 * d), (int) (9 * d), (int) (4 * d));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = (int) (6 * d);
-            tv.setLayoutParams(lp);
-
-            // Single tap fills input (anti-accidental send); long press sends directly or manages chip
-            tv.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    etInput.setText(chip.prompt);
-                    etInput.setSelection(etInput.getText().length());
-                }
-            });
-            tv.setOnLongClickListener(new View.OnLongClickListener() {
-                @Override
-                public boolean onLongClick(View v) {
-                    new AlertDialog.Builder(MainActivity.this)
-                            .setTitle(chip.label)
-                            .setItems(new String[]{"立即发送 / 执行", "删除此芯片"}, new DialogInterface.OnClickListener() {
-                                @Override
-                                public void onClick(DialogInterface dialog, int which) {
-                                    if (which == 0) {
-                                        dispatchPromptText(chip.prompt);
-                                    } else {
-                                        chipStore.deleteChip(chip.id);
-                                        renderQuickChips();
-                                    }
-                                }
-                            })
-                            .show();
-                    return true;
-                }
-            });
-            containerChips.addView(tv);
-        }
-
-        // "+" Add custom chip button
-        TextView addBtn = new TextView(this);
-        addBtn.setText("+");
-        addBtn.setTextSize(12f);
-        addBtn.setTextColor(palette.accent);
-        addBtn.setBackground(ThemePalette.rounded(this, palette.bgPill, palette.border, 11f));
-        addBtn.setPadding((int) (10 * d), (int) (4 * d), (int) (10 * d), (int) (4 * d));
-        addBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showAddChipDialog(); }
-        });
-        containerChips.addView(addBtn);
-    }
-
-    private void showAddChipDialog() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        float d = getResources().getDisplayMetrics().density;
-        int pad = (int) (14 * d);
-        box.setPadding(pad, pad, pad, pad);
-
-        final EditText etLabel = new EditText(this);
-        etLabel.setHint("Label (e.g. !查温度 / 冻结流氓)");
-        etLabel.setSingleLine(true);
-        box.addView(etLabel);
-
-        final EditText etPrompt = new EditText(this);
-        etPrompt.setHint("Prompt or !shell_cmd (prefix ! runs locally with 0 tokens)");
-        etPrompt.setMinLines(2);
-        box.addView(etPrompt);
-
-        new AlertDialog.Builder(this)
-                .setTitle("+ Quick Chip")
-                .setView(box)
-                .setPositiveButton(R.string.btn_save, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        String l = etLabel.getText().toString().trim();
-                        String p = etPrompt.getText().toString().trim();
-                        if (!l.isEmpty() && !p.isEmpty()) {
-                            chipStore.addChip(l, p);
-                            renderQuickChips();
-                        }
-                    }
-                })
-                .setNegativeButton(R.string.btn_cancel, null)
-                .show();
     }
 
     private void updateSendButtonStyle(boolean running) {
@@ -372,6 +232,115 @@ public class MainActivity extends Activity implements AgentService.UiListener {
             btnSend.setText(R.string.btn_send);
             btnSend.setBackground(ThemePalette.rounded(this, palette.bgBubbleUser, 0, 14f));
         }
+    }
+
+    /**
+     * Single calm "+" drawer keeping the main chat view 100% uncluttered.
+     */
+    private void showQuickMenuDialog() {
+        int msgCount = currentSessionId > 0 ? dbHelper.getSessionMessageCount(currentSessionId) : 0;
+        int totalTok = currentSessionId > 0 ? dbHelper.getSessionTokenTotal(currentSessionId) : 0;
+        String cwd = AgentService.getSharedShellSession().getCurrentDir();
+
+        String[] items = new String[]{
+                getString(R.string.thinking_prefix) + " " + thinkingLabel(profileStore.getThinkingLevel()),
+                "⚡ 快捷指令 & !免Token命令",
+                getString(R.string.skills_badge_fmt, skillStore.countEnabled()) + " (SKILL.md)",
+                getString(R.string.strip_ctx_fmt, Math.min(msgCount, AgentEngine.CONTEXT_MAX_MESSAGES),
+                        AgentEngine.CONTEXT_MAX_MESSAGES, MessageAdapter.formatTokenCount(totalTok)),
+                "重置终端目录 (当前: " + cwd + ")"
+        };
+        new AlertDialog.Builder(this)
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        if (which == 0) showThinkingPicker();
+                        else if (which == 1) showQuickChipsDialog();
+                        else if (which == 2) showSkillsDialog();
+                        else if (which == 3) {
+                            Toast.makeText(MainActivity.this, items[3], Toast.LENGTH_SHORT).show();
+                        } else if (which == 4) {
+                            AgentService.getSharedShellSession().reset();
+                            Toast.makeText(MainActivity.this, "CWD reset to /", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                })
+                .show();
+    }
+
+    private void showQuickChipsDialog() {
+        final List<QuickChip> chips = chipStore.listAll();
+        String[] labels = new String[chips.size() + 1];
+        for (int i = 0; i < chips.size(); i++) {
+            QuickChip c = chips.get(i);
+            labels[i] = c.label + "   →   " + (c.prompt.length() > 28 ? c.prompt.substring(0, 28) + "…" : c.prompt);
+        }
+        labels[chips.size()] = "+ 新增快捷指令";
+
+        new AlertDialog.Builder(this)
+                .setTitle("快捷指令（点选填入输入框）")
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        if (which == chips.size()) {
+                            showAddChipDialog();
+                            return;
+                        }
+                        final QuickChip chosen = chips.get(which);
+                        new AlertDialog.Builder(MainActivity.this)
+                                .setTitle(chosen.label)
+                                .setItems(new String[]{"填入输入框", "立即发送 / 执行", "删除此指令"}, new DialogInterface.OnClickListener() {
+                                    @Override
+                                    public void onClick(DialogInterface d, int w) {
+                                        if (w == 0) {
+                                            etInput.setText(chosen.prompt);
+                                            etInput.setSelection(etInput.getText().length());
+                                        } else if (w == 1) {
+                                            dispatchPromptText(chosen.prompt);
+                                        } else {
+                                            chipStore.deleteChip(chosen.id);
+                                        }
+                                    }
+                                })
+                                .show();
+                    }
+                })
+                .show();
+    }
+
+    private void showAddChipDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        float d = getResources().getDisplayMetrics().density;
+        int pad = (int) (14 * d);
+        box.setPadding(pad, pad, pad, pad);
+
+        final EditText etLabel = new EditText(this);
+        etLabel.setHint("名称（如：!查电量 / 电池体检）");
+        etLabel.setSingleLine(true);
+        box.addView(etLabel);
+
+        final EditText etPrompt = new EditText(this);
+        etPrompt.setHint("指令内容（以 ! 开头直接本地免Token执行）");
+        etPrompt.setMinLines(2);
+        box.addView(etPrompt);
+
+        new AlertDialog.Builder(this)
+                .setTitle("+ 新增快捷指令")
+                .setView(box)
+                .setPositiveButton(R.string.btn_save, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        String l = etLabel.getText().toString().trim();
+                        String p = etPrompt.getText().toString().trim();
+                        if (!l.isEmpty() && !p.isEmpty()) {
+                            chipStore.addChip(l, p);
+                            Toast.makeText(MainActivity.this, R.string.toast_saved, Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                })
+                .setNegativeButton(R.string.btn_cancel, null)
+                .show();
     }
 
     private void loadOrCreateSession() {
@@ -388,7 +357,6 @@ public class MainActivity extends Activity implements AgentService.UiListener {
     private void reloadCurrentSessionMessages() {
         if (currentSessionId <= 0) return;
         adapter.setMessages(dbHelper.getMessages(currentSessionId));
-        refreshStatusStrip();
         scrollToBottom();
     }
 
@@ -416,18 +384,6 @@ public class MainActivity extends Activity implements AgentService.UiListener {
                     ? getString(R.string.status_missing_key) : "";
             btnProfile.setText(p.name + " · " + modelShort + suffix + " ▼");
         }
-    }
-
-    private void refreshStatusStrip() {
-        int msgCount = currentSessionId > 0 ? dbHelper.getSessionMessageCount(currentSessionId) : 0;
-        int shownCtx = Math.min(msgCount, AgentEngine.CONTEXT_MAX_MESSAGES);
-        int totalTok = currentSessionId > 0 ? dbHelper.getSessionTokenTotal(currentSessionId) : 0;
-        tvUsageStrip.setText(getString(R.string.strip_ctx_fmt,
-                shownCtx, AgentEngine.CONTEXT_MAX_MESSAGES, MessageAdapter.formatTokenCount(totalTok)));
-
-        String level = profileStore.getThinkingLevel();
-        btnThinking.setText(getString(R.string.thinking_prefix) + thinkingLabel(level));
-        btnSkills.setText(getString(R.string.skills_badge_fmt, skillStore.countEnabled()));
     }
 
     private String thinkingLabel(String level) {
@@ -458,7 +414,7 @@ public class MainActivity extends Activity implements AgentService.UiListener {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         profileStore.setThinkingLevel(codes[which]);
-                        refreshStatusStrip();
+                        Toast.makeText(MainActivity.this, getString(R.string.thinking_prefix) + " " + labels[which], Toast.LENGTH_SHORT).show();
                         dialog.dismiss();
                     }
                 })
@@ -466,7 +422,7 @@ public class MainActivity extends Activity implements AgentService.UiListener {
                 .show();
     }
 
-    private void showSkillsAndAdminDialog() {
+    private void showSkillsDialog() {
         File extSkills = getExternalFilesDir("skills");
         final List<SkillCard> skills = skillStore.listAllWithExternalDir(extSkills);
         float d = getResources().getDisplayMetrics().density;
@@ -489,13 +445,12 @@ public class MainActivity extends Activity implements AgentService.UiListener {
                 @Override
                 public void onClick(View v) {
                     skillStore.setEnabled(s.id, ((CheckBox) v).isChecked());
-                    refreshStatusStrip();
                 }
             });
             row.addView(cb);
 
             TextView info = new TextView(this);
-            info.setText(s.title + (s.builtIn ? " [内置]" : " [自定义]") + "\n" + s.summary);
+            info.setText(s.title + (s.builtIn ? "" : " [自定义]") + "\n" + s.summary);
             info.setTextSize(12.5f);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             info.setLayoutParams(lp);
@@ -508,19 +463,10 @@ public class MainActivity extends Activity implements AgentService.UiListener {
         }
 
         new AlertDialog.Builder(this)
-                .setTitle("SKILL.md 技能库 & 管理员工具")
+                .setTitle("SKILL.md（默认不勾选，按需启用）")
                 .setView(scroll)
-                .setPositiveButton("导入 / 新建技能", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        showSkillImportActions();
-                    }
-                })
-                .setNeutralButton("终端与回滚", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        showAdminMaintenanceDialog();
-                    }
+                .setPositiveButton("导入 / 新建", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) { showSkillImportActions(); }
                 })
                 .setNegativeButton(R.string.btn_close, null)
                 .show();
@@ -528,13 +474,10 @@ public class MainActivity extends Activity implements AgentService.UiListener {
 
     private void showSkillDetailDialog(final SkillCard card) {
         AlertDialog.Builder b = new AlertDialog.Builder(this)
-                .setTitle(card.title + " (" + card.id + ")")
+                .setTitle(card.title)
                 .setMessage(card.markdownContent)
-                .setPositiveButton("复制 SKILL.md 分享", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int w) {
-                        copyText(SkillStore.exportToMarkdown(card));
-                    }
+                .setPositiveButton("复制分享", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { copyText(SkillStore.exportToMarkdown(card)); }
                 })
                 .setNegativeButton(R.string.btn_close, null);
         if (!card.builtIn) {
@@ -542,7 +485,6 @@ public class MainActivity extends Activity implements AgentService.UiListener {
                 @Override
                 public void onClick(DialogInterface d, int w) {
                     skillStore.deleteCustomSkill(card.id);
-                    refreshStatusStrip();
                     Toast.makeText(MainActivity.this, "Deleted " + card.id, Toast.LENGTH_SHORT).show();
                 }
             });
@@ -552,12 +494,8 @@ public class MainActivity extends Activity implements AgentService.UiListener {
 
     private void showSkillImportActions() {
         new AlertDialog.Builder(this)
-                .setTitle("添加 SKILL.md 技能")
-                .setItems(new String[]{
-                        "新建自定义技能卡",
-                        "从剪贴板导入 SKILL.md",
-                        "选择本地 .md 文件导入（无需存储权限）"
-                }, new DialogInterface.OnClickListener() {
+                .setTitle("添加 SKILL.md")
+                .setItems(new String[]{"新建技能卡", "从剪贴板导入", "选择本地 .md 文件导入"}, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         if (which == 0) {
@@ -573,11 +511,7 @@ public class MainActivity extends Activity implements AgentService.UiListener {
                             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                             i.addCategory(Intent.CATEGORY_OPENABLE);
                             i.setType("*/*");
-                            try {
-                                startActivityForResult(i, REQ_IMPORT_SKILL_FILE);
-                            } catch (Throwable t) {
-                                Toast.makeText(MainActivity.this, "File picker unavailable", Toast.LENGTH_SHORT).show();
-                            }
+                            try { startActivityForResult(i, REQ_IMPORT_SKILL_FILE); } catch (Throwable ignored) {}
                         }
                     }
                 })
@@ -591,34 +525,26 @@ public class MainActivity extends Activity implements AgentService.UiListener {
         int pad = (int) (12 * d);
         box.setPadding(pad, pad, pad, pad);
 
-        final EditText etId = new EditText(this);
-        etId.setHint("ID (e.g. my-battery-fix)");
-        box.addView(etId);
         final EditText etTitle = new EditText(this);
-        etTitle.setHint("Title");
+        etTitle.setHint("标题");
         box.addView(etTitle);
-        final EditText etDesc = new EditText(this);
-        etDesc.setHint("One-line summary");
-        box.addView(etDesc);
         final EditText etBody = new EditText(this);
-        etBody.setHint("SKILL.md instructions");
+        etBody.setHint("技能说明内容（启用后会附给 AI）");
         etBody.setMinLines(4);
         box.addView(etBody);
 
         new AlertDialog.Builder(this)
-                .setTitle("新建 SKILL.md 技能")
+                .setTitle("新建技能卡")
                 .setView(box)
                 .setPositiveButton(R.string.btn_save, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         try {
-                            skillStore.saveCustomSkill(
-                                    etId.getText().toString(),
-                                    etTitle.getText().toString(),
-                                    etDesc.getText().toString(),
-                                    etBody.getText().toString(),
-                                    "");
-                            refreshStatusStrip();
+                            String title = etTitle.getText().toString().trim();
+                            String body = etBody.getText().toString().trim();
+                            if (title.isEmpty() || body.isEmpty()) return;
+                            skillStore.saveCustomSkill("custom_" + (System.currentTimeMillis() % 100000),
+                                    title, body.length() > 40 ? body.substring(0, 40) : body, body, "");
                             Toast.makeText(MainActivity.this, R.string.toast_saved, Toast.LENGTH_SHORT).show();
                         } catch (Throwable t) {
                             Toast.makeText(MainActivity.this, "Save failed: " + t.getMessage(), Toast.LENGTH_LONG).show();
@@ -633,8 +559,7 @@ public class MainActivity extends Activity implements AgentService.UiListener {
         try {
             SkillCard parsed = SkillStore.parseFromMarkdown(fallbackId, rawMd);
             skillStore.saveCustomSkill(parsed.id, parsed.title, parsed.summary, parsed.markdownContent, "");
-            refreshStatusStrip();
-            Toast.makeText(this, "Imported skill: " + parsed.title, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Imported: " + parsed.title, Toast.LENGTH_SHORT).show();
         } catch (Throwable t) {
             Toast.makeText(this, "Import failed: " + t.getMessage(), Toast.LENGTH_LONG).show();
         }
@@ -650,46 +575,13 @@ public class MainActivity extends Activity implements AgentService.UiListener {
                 if (is == null) return;
                 byte[] buf = new byte[4096];
                 int n;
-                while ((n = is.read(buf)) != -1) {
-                    baos.write(buf, 0, n);
-                }
-                String text = new String(baos.toByteArray(), StandardCharsets.UTF_8);
-                importMarkdownSkill("file_" + (System.currentTimeMillis() % 10000), text);
+                while ((n = is.read(buf)) != -1) baos.write(buf, 0, n);
+                importMarkdownSkill("file_" + (System.currentTimeMillis() % 10000),
+                        new String(baos.toByteArray(), StandardCharsets.UTF_8));
             } catch (Throwable t) {
-                Toast.makeText(this, "Read file failed: " + t.getMessage(), Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Read failed: " + t.getMessage(), Toast.LENGTH_LONG).show();
             }
         }
-    }
-
-    private void showAdminMaintenanceDialog() {
-        String cwd = AgentService.getSharedShellSession().getCurrentDir();
-        String jobs = AgentService.getSharedBgManager().formatJobList();
-        List<RollbackStore.Snapshot> snaps = rollbackStore.listSnapshots();
-
-        String info = "当前持久目录 (CWD): " + cwd
-                + "\n外挂工具路径: " + ToolboxManager.buildExtraPathPrefix(this)
-                + "\n回滚快照数: " + snaps.size()
-                + "\n后台任务:\n" + jobs;
-
-        new AlertDialog.Builder(this)
-                .setTitle("管理员终端状态 & 回滚")
-                .setMessage(info)
-                .setPositiveButton("重置终端目录 (/)", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int w) {
-                        AgentService.getSharedShellSession().reset();
-                        Toast.makeText(MainActivity.this, "CWD reset to /", Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .setNeutralButton("终止全部后台任务", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int w) {
-                        AgentService.getSharedBgManager().killAll();
-                        Toast.makeText(MainActivity.this, "All background jobs killed", Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .setNegativeButton(R.string.btn_close, null)
-                .show();
     }
 
     private void renderPrivilegeBadge() {
@@ -739,7 +631,6 @@ public class MainActivity extends Activity implements AgentService.UiListener {
     private void dispatchPromptText(String text) {
         if (text == null || text.trim().isEmpty()) return;
         String trimmed = text.trim();
-        // "!command" executes directly on device with 0 API tokens
         if (trimmed.startsWith("!") && trimmed.length() > 1) {
             AgentService.runDirectShell(this, currentSessionId, trimmed.substring(1).trim());
             return;
@@ -884,10 +775,7 @@ public class MainActivity extends Activity implements AgentService.UiListener {
 
         if (PlatformBridge.supportsAccessibilityFallback() && detectedPrivName == null) {
             b.setNeutralButton("开启无障碍控机", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface d, int w) {
-                    PlatformBridge.openAccessibilitySettings(MainActivity.this);
-                }
+                @Override public void onClick(DialogInterface d, int w) { PlatformBridge.openAccessibilitySettings(MainActivity.this); }
             });
         } else if (Build.VERSION.SDK_INT >= 24 && PlatformBridge.supportsShizuku()) {
             b.setNeutralButton(R.string.btn_grant_shizuku, new DialogInterface.OnClickListener() {
@@ -931,7 +819,9 @@ public class MainActivity extends Activity implements AgentService.UiListener {
         updateSendButtonStyle(running);
         if (running) {
             tvRunBanner.setVisibility(View.VISIBLE);
-            tvRunBanner.setText(getString(R.string.banner_running_step, step, maxSteps));
+            tvRunBanner.setText(maxSteps > 0
+                    ? getString(R.string.banner_running_step, step, maxSteps)
+                    : getString(R.string.banner_running_step_unlimited, step));
         } else {
             tvRunBanner.setVisibility(View.GONE);
         }
@@ -941,14 +831,12 @@ public class MainActivity extends Activity implements AgentService.UiListener {
     public void onMessageAdded(long sessionId, ChatMessage msg) {
         if (sessionId == currentSessionId) {
             adapter.appendMessage(msg);
-            refreshStatusStrip();
             scrollToBottom();
         }
     }
 
     @Override
     public void onTaskFinished(long sessionId, String statusText) {
-        refreshStatusStrip();
         if (statusText != null && !statusText.isEmpty() && !"执行完成".equals(statusText)) {
             Toast.makeText(this, statusText, Toast.LENGTH_SHORT).show();
         }

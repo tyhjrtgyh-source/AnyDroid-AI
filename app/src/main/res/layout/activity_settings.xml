@@ -271,12 +271,34 @@
                 </RadioGroup>
             </LinearLayout>
 
+            <!-- Collapsible Advanced Section (collapsed by default for clean minimal UX) -->
+            <TextView
+                android:id="@+id/btnToggleAdvanced"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:layout_marginTop="16dp"
+                android:background="@drawable/bg_card_tool"
+                android:gravity="center_vertical"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:text="@string/sec_advanced_collapsed"
+                android:textColor="@color/accent"
+                android:textSize="13.5sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/containerAdvanced"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
             <!-- Section 3: Privilege Mode -->
             <TextView
                 android:id="@+id/tvSecPrivilege"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
+                android:layout_marginTop="12dp"
                 android:text="@string/sec_privilege"
                 android:textColor="@color/accent"
                 android:textSize="14sp"
@@ -480,6 +502,7 @@
                 android:textColor="#FFFFFF"
                 android:textSize="14.5sp"
                 android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

@@ -116,7 +116,7 @@ public class FloatingStopBar {
 
     public void updateStep(int step, int maxSteps) {
         if (showing && statusTv != null) {
-            statusTv.setText("AI · 第 " + step + "/" + maxSteps + " 步");
+            statusTv.setText(maxSteps > 0 ? ("AI · 第 " + step + "/" + maxSteps + " 步") : ("AI · 第 " + step + " 步"));
         }
     }
 

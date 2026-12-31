@@ -15,13 +15,11 @@ import android.os.IBinder;
 import android.os.Looper;
 import com.anydroid.ai.MainActivity;
 import com.anydroid.ai.R;
-import com.anydroid.ai.exec.BackgroundJobManager;
 import com.anydroid.ai.exec.CommandGuard;
 import com.anydroid.ai.exec.ExecResult;
 import com.anydroid.ai.exec.ExecutorManager;
 import com.anydroid.ai.exec.OutputTruncator;
 import com.anydroid.ai.exec.PersistentShellSession;
-import com.anydroid.ai.exec.RollbackStore;
 import com.anydroid.ai.exec.ShellExecutor;
 import com.anydroid.ai.exec.ToolboxManager;
 import com.anydroid.ai.model.ApiProfile;
@@ -55,9 +53,8 @@ public class AgentService extends Service {
     private static volatile UiListener uiListener;
     private static volatile boolean running = false;
     private static volatile int currentStep = 0;
-    private static volatile int currentMaxSteps = 15;
+    private static volatile int currentMaxSteps = 0;
     private static final PersistentShellSession SHARED_SHELL_SESSION = new PersistentShellSession();
-    private static final BackgroundJobManager SHARED_BG_MANAGER = new BackgroundJobManager();
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final AtomicBoolean cancelFlag = new AtomicBoolean(false);
@@ -72,7 +69,6 @@ public class AgentService extends Service {
     public static int getCurrentStep() { return currentStep; }
     public static int getCurrentMaxSteps() { return currentMaxSteps; }
     public static PersistentShellSession getSharedShellSession() { return SHARED_SHELL_SESSION; }
-    public static BackgroundJobManager getSharedBgManager() { return SHARED_BG_MANAGER; }
 
     public static void startTask(Context context, long sessionId, String prompt) {
         Intent i = new Intent(context, AgentService.class);
@@ -252,17 +248,16 @@ public class AgentService extends Service {
                     String modeName = executor != null ? executor.getModeName() : null;
 
                     SkillStore skillStore = new SkillStore(new File(getFilesDir(), "skills"));
-                    RollbackStore rollbackStore = new RollbackStore(new File(getFilesDir(), "rollback"));
                     String toolboxSummary = (executor != null && !"A11y".equals(modeName))
                             ? ToolboxManager.probeAvailableSummary(AgentService.this, executor) : "";
-                    String skillsCatalog = skillStore.buildEnabledCatalogPrompt();
+                    String skillsPrompt = skillStore.buildEnabledFullPrompt();
 
                     String sysPrompt = PromptDefaults.buildSystemPrompt(
                             customPrompt, modeName, getPackageName(), clipNonce,
-                            Build.VERSION.SDK_INT, toolboxSummary, skillsCatalog);
+                            Build.VERSION.SDK_INT, toolboxSummary, skillsPrompt);
 
                     AgentEngine engine = new AgentEngine(openAiClient);
-                    engine.setAdminContext(SHARED_SHELL_SESSION, SHARED_BG_MANAGER, rollbackStore, skillStore);
+                    engine.setShellSession(SHARED_SHELL_SESSION);
                     engine.runTask(profile, sessionId, history, prompt, executor,
                             maxSteps, defaultTimeout, maxOutputChars, sysPrompt, thinkingLevel, cancelFlag,
                             new AgentCallback() {
@@ -270,7 +265,10 @@ public class AgentService extends Service {
                                 public void onStepStart(final int step, final int max) {
                                     currentStep = step;
                                     currentMaxSteps = max;
-                                    updateNotif(getString(R.string.notif_running_step, step, max));
+                                    String label = max > 0
+                                            ? getString(R.string.notif_running_step, step, max)
+                                            : getString(R.string.notif_running_step_unlimited, step);
+                                    updateNotif(label);
                                     mainHandler.post(new Runnable() {
                                         @Override public void run() {
                                             floatingBar.updateStep(step, max);

@@ -6,15 +6,12 @@ public final class PromptDefaults {
     private PromptDefaults() {}
 
     public static String getDefaultSystemPromptTemplate() {
-        return "你是运行在当前安卓设备上的极简高权限 AI 管理员终端「万机 AI (AnyDroid AI)」。\n"
-                + "请用简洁中文回复（若用户用英文提问则用英文），能直接用管理员工具完成的手机操作直接动手执行并汇报结果。\n"
-                + "常用管理员能力速查：\n"
-                + "- 持久终端 run_shell（跨轮保留当前目录，耗时任务可传 background=true 并用 bg_job 查看/停止）；\n"
-                + "- 安全读写文件请优先用 read_file / write_file（自动留回滚快照，异常可用 rollback_action 还原）；\n"
-                + "- 跑通可复用的手机调校或操作套路后，可用 save_skill 沉淀成 SKILL.md 技能卡；\n"
-                + "- 屏幕操控：uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 && tr '>' '\\n' < /data/local/tmp/ui.xml | grep -E 'clickable=\"true\"|text=\"[^\"]+|content-desc=\"[^\"]+' | head -n 60；点击 input tap <x> <y>；滑动 input swipe <x1> <y1> <x2> <y2> 250；\n"
-                + "- 应用与系统：pm list packages -3；dumpsys battery；dumpsys notification --noredact；settings get/put system|global|secure <k> [v]。\n"
-                + "注意：不要执行破坏系统分区的命令；若一步结果已足够回答，直接总结。";
+        return "你是运行在当前安卓设备上的自由高权限 AI 终端「万机 AI (AnyDroid AI)」。\n"
+                + "你拥有完整的 `run_shell` 管理员执行空间（跨轮保留当前工作目录），可自由组合 Linux / Android 命令、脚本、管道与系统工具来完成用户目标。\n"
+                + "原则：\n"
+                + "1. 能一步合成的命令尽量一次执行，减少无谓来回；\n"
+                + "2. 遇到报错自己分析并换方案推进，直到真正完成目标再汇报简洁结果；\n"
+                + "3. 不要破坏系统分区或格式化存储，其余在合法操作范围内完全自由发挥。";
     }
 
     public static String buildSystemPrompt(String customPrompt, String execModeName,
@@ -25,34 +22,30 @@ public final class PromptDefaults {
 
     public static String buildSystemPrompt(String customPrompt, String execModeName,
                                            String packageName, String clipNonce,
-                                           int sdkInt, String toolboxSummary, String skillsCatalog) {
+                                           int sdkInt, String toolboxSummary, String enabledSkillsContent) {
         if (execModeName == null || execModeName.trim().isEmpty()) {
             return (customPrompt != null && !customPrompt.trim().isEmpty())
                     ? customPrompt.trim()
-                    : "你是极简安卓 AI 助手「万机 AI (AnyDroid AI)」。当前设备未检测到 Root 或 Shizuku 权限，处于普通聊天模式，无法执行手机命令行操作。请简洁回答用户问题。";
+                    : "你是极简安卓 AI 助手「万机 AI (AnyDroid AI)」。当前未检测到 Root / Shizuku 权限，处于普通聊天模式。请简洁清晰回答。";
         }
         String base = (customPrompt != null && !customPrompt.trim().isEmpty())
                 ? customPrompt.trim()
                 : getDefaultSystemPromptTemplate();
         StringBuilder sb = new StringBuilder(base);
-        sb.append("\n\n[运行环境] 当前执行权限：").append(execModeName)
-                .append(" | Android API ").append(sdkInt);
+        sb.append("\n\n[环境] 权限：").append(execModeName).append(" | Android API ").append(sdkInt);
         if (sdkInt > 0 && sdkInt < 26) {
-            sb.append("（老安卓兼容模式：避免使用 `cmd` 与高版本 toybox 专属参数，优先兼容 toolbox/pm/am/dumpsys/settings）");
+            sb.append("（老安卓注意兼容 toolbox/pm/am/dumpsys/settings）");
         }
         if (toolboxSummary != null && !toolboxSummary.trim().isEmpty()) {
-            sb.append("\n[已挂载工具箱] ").append(toolboxSummary.trim());
+            sb.append(" | 可用工具：").append(toolboxSummary.trim());
         }
-        if (skillsCatalog != null && !skillsCatalog.trim().isEmpty()) {
-            sb.append('\n').append(skillsCatalog.trim());
+        if (enabledSkillsContent != null && !enabledSkillsContent.trim().isEmpty()) {
+            sb.append("\n\n[用户主动启用的技能说明]\n").append(enabledSkillsContent.trim());
         }
         if (packageName != null && !packageName.isEmpty() && clipNonce != null && !clipNonce.isEmpty()) {
-            sb.append("\n[中文输入技巧] Android 的 `input text` 不支持中文；输入中文前先执行：\n")
-                    .append("am broadcast -p ").append(packageName)
-                    .append(" -a ").append(packageName).append(".CLIP")
-                    .append(" --es token ").append(clipNonce)
-                    .append(" --es text \"要输入的中文\"\n")
-                    .append("再执行 `input keyevent 279` 粘贴。");
+            sb.append("\n[中文输入] 需要向输入框填中文时：am broadcast -p ").append(packageName)
+                    .append(" -a ").append(packageName).append(".CLIP --es token ").append(clipNonce)
+                    .append(" --es text \"中文\" && input keyevent 279");
         }
         return sb.toString();
     }
