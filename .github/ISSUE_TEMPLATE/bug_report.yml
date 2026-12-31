@@ -1,0 +1,50 @@
+name: Bug Report / 问题反馈
+description: Report a crash, compatibility issue, or unexpected behavior on your Android device
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Edition / 安装版本
+      options:
+        - Classic (Android 4.4+, com.anydroid.ai.classic)
+        - Lite (Android 7.0+, com.anydroid.ai)
+        - Plus (Android 8.0+, com.anydroid.ai.plus)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App Version / 应用版本号
+      placeholder: "e.g., v2.2.0"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device, Android Version & Architecture / 机型、系统与架构
+      placeholder: "e.g., Xiaomi Mi 4, Android 11, armeabi-v7a (Root / Shizuku / None)"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug / 问题描述
+      placeholder: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      placeholder: |
+        1. Open ...
+        2. Tap ...
+        3. See error ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or error messages / 日志（请务必遮盖 API Key）
+      description: Please redact any API keys or tokens before pasting!
+      render: text

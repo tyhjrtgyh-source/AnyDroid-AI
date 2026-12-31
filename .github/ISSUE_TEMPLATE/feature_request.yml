@@ -1,0 +1,28 @@
+name: Feature Request / 功能建议
+description: Propose a lightweight, practical improvement for AnyDroid AI
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve? / 想解决什么痛点？
+      placeholder: Describe the workflow or device limitation you ran into...
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution / 建议方案
+      placeholder: How should it work while keeping AnyDroid AI fast, minimal, and compatible with older Android versions?
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Target Edition / 适用档位
+      options:
+        - All editions (Classic / Lite / Plus)
+        - Lite & Plus (Android 7.0+)
+        - Plus only (Android 8.0+)
+        - Classic legacy compatibility (Android 4.4–7.1)
