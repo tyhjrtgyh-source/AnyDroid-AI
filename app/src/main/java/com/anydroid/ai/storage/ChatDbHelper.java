@@ -12,9 +12,65 @@ import java.util.List;
 
 public class ChatDbHelper extends SQLiteOpenHelper {
     private static final String DB_NAME = "anydroid_chat.db";
-    private static final int DB_VERSION = 2;
+    private static final int DB_VERSION = 3;
     private static final int MAX_STORED_CONTENT_CHARS = 65536;
     private static volatile ChatDbHelper instance;
+
+    public static final class UsageSummary {
+        public final long promptTokens;
+        public final long completionTokens;
+        public final long totalDurationMs;
+        public final int requestCount;
+
+        public UsageSummary(long promptTokens, long completionTokens, long totalDurationMs, int requestCount) {
+            this.promptTokens = promptTokens;
+            this.completionTokens = completionTokens;
+            this.totalDurationMs = totalDurationMs;
+            this.requestCount = requestCount;
+        }
+
+        public long totalTokens() { return promptTokens + completionTokens; }
+        public double avgTokensPerSec() {
+            if (totalDurationMs <= 0 || completionTokens <= 0) return 0.0;
+            return (completionTokens * 1000.0) / totalDurationMs;
+        }
+    }
+
+    public static final class ModelUsageRow {
+        public final String providerName;
+        public final String model;
+        public final long promptTokens;
+        public final long completionTokens;
+        public final int requests;
+
+        public ModelUsageRow(String providerName, String model, long promptTokens, long completionTokens, int requests) {
+            this.providerName = providerName;
+            this.model = model;
+            this.promptTokens = promptTokens;
+            this.completionTokens = completionTokens;
+            this.requests = requests;
+        }
+
+        public long totalTokens() { return promptTokens + completionTokens; }
+    }
+
+    public static final class AuditRow {
+        public final int sandboxLevel;
+        public final String decision;
+        public final String command;
+        public final int exitCode;
+        public final long durationMs;
+        public final long createdAt;
+
+        public AuditRow(int sandboxLevel, String decision, String command, int exitCode, long durationMs, long createdAt) {
+            this.sandboxLevel = sandboxLevel;
+            this.decision = decision;
+            this.command = command;
+            this.exitCode = exitCode;
+            this.durationMs = durationMs;
+            this.createdAt = createdAt;
+        }
+    }
 
     public static ChatDbHelper getInstance(Context context) {
         if (instance == null) {
@@ -56,6 +112,30 @@ public class ChatDbHelper extends SQLiteOpenHelper {
                 + "created_at INTEGER NOT NULL)");
 
         db.execSQL("CREATE INDEX idx_messages_session ON messages(session_id, id)");
+        createV3Tables(db);
+    }
+
+    private void createV3Tables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS usage_logs ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                + "provider_id TEXT,"
+                + "provider_name TEXT,"
+                + "model TEXT,"
+                + "prompt_tokens INTEGER DEFAULT 0,"
+                + "completion_tokens INTEGER DEFAULT 0,"
+                + "duration_ms INTEGER DEFAULT 0,"
+                + "created_at INTEGER NOT NULL)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_usage_time ON usage_logs(created_at)");
+
+        db.execSQL("CREATE TABLE IF NOT EXISTS audit_logs ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                + "sandbox_level INTEGER DEFAULT 2,"
+                + "decision TEXT NOT NULL,"
+                + "command TEXT NOT NULL,"
+                + "exit_code INTEGER DEFAULT 0,"
+                + "duration_ms INTEGER DEFAULT 0,"
+                + "created_at INTEGER NOT NULL)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_logs(created_at)");
     }
 
     @Override
@@ -66,13 +146,13 @@ public class ChatDbHelper extends SQLiteOpenHelper {
             safeAddColumn(db, "messages", "completion_tokens INTEGER DEFAULT 0");
             safeAddColumn(db, "messages", "duration_ms INTEGER DEFAULT 0");
         }
+        if (oldVersion < 3) {
+            createV3Tables(db);
+        }
     }
 
     private static void safeAddColumn(SQLiteDatabase db, String table, String colDef) {
-        try {
-            db.execSQL("ALTER TABLE " + table + " ADD COLUMN " + colDef);
-        } catch (Throwable ignored) {
-        }
+        try { db.execSQL("ALTER TABLE " + table + " ADD COLUMN " + colDef); } catch (Throwable ignored) {}
     }
 
     public synchronized ChatSession createSession(String title) {
@@ -89,9 +169,7 @@ public class ChatDbHelper extends SQLiteOpenHelper {
     public synchronized void updateSessionTitle(long sessionId, String title) {
         if (title == null || title.trim().isEmpty()) return;
         String trimmed = title.trim();
-        if (trimmed.length() > 24) {
-            trimmed = trimmed.substring(0, 24);
-        }
+        if (trimmed.length() > 24) trimmed = trimmed.substring(0, 24);
         ContentValues cv = new ContentValues();
         cv.put("title", trimmed);
         cv.put("updated_at", System.currentTimeMillis());
@@ -126,6 +204,11 @@ public class ChatDbHelper extends SQLiteOpenHelper {
 
     public synchronized void clearSession(long sessionId) {
         getWritableDatabase().delete("messages", "session_id=?", new String[]{String.valueOf(sessionId)});
+    }
+
+    public synchronized void deleteMessagesFrom(long sessionId, long fromMessageId) {
+        getWritableDatabase().delete("messages", "session_id=? AND id>=?",
+                new String[]{String.valueOf(sessionId), String.valueOf(fromMessageId)});
     }
 
     public synchronized long insertMessage(ChatMessage msg) {
@@ -199,21 +282,106 @@ public class ChatDbHelper extends SQLiteOpenHelper {
         Cursor c = getReadableDatabase().rawQuery(
                 "SELECT COALESCE(SUM(prompt_tokens + completion_tokens), 0) FROM messages WHERE session_id=?",
                 new String[]{String.valueOf(sessionId)});
-        try {
-            return c.moveToFirst() ? c.getInt(0) : 0;
-        } finally {
-            c.close();
-        }
+        try { return c.moveToFirst() ? c.getInt(0) : 0; } finally { c.close(); }
     }
 
     public synchronized int getSessionMessageCount(long sessionId) {
         Cursor c = getReadableDatabase().rawQuery(
                 "SELECT COUNT(*) FROM messages WHERE session_id=?",
                 new String[]{String.valueOf(sessionId)});
+        try { return c.moveToFirst() ? c.getInt(0) : 0; } finally { c.close(); }
+    }
+
+    // --- Usage Ledger (persistent independent of chat deletions) ---
+
+    public synchronized void recordUsage(String providerId, String providerName, String model,
+                                         int promptTokens, int completionTokens, long durationMs) {
+        ContentValues cv = new ContentValues();
+        cv.put("provider_id", providerId != null ? providerId : "");
+        cv.put("provider_name", providerName != null ? providerName : "");
+        cv.put("model", model != null ? model : "");
+        cv.put("prompt_tokens", Math.max(0, promptTokens));
+        cv.put("completion_tokens", Math.max(0, completionTokens));
+        cv.put("duration_ms", Math.max(0L, durationMs));
+        cv.put("created_at", System.currentTimeMillis());
+        getWritableDatabase().insert("usage_logs", null, cv);
+    }
+
+    public synchronized UsageSummary getUsageSummary(long sinceMs) {
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT COALESCE(SUM(prompt_tokens),0), COALESCE(SUM(completion_tokens),0), "
+                        + "COALESCE(SUM(duration_ms),0), COUNT(*) FROM usage_logs WHERE created_at>=?",
+                new String[]{String.valueOf(sinceMs)});
         try {
-            return c.moveToFirst() ? c.getInt(0) : 0;
+            if (c.moveToFirst()) {
+                return new UsageSummary(c.getLong(0), c.getLong(1), c.getLong(2), c.getInt(3));
+            }
+            return new UsageSummary(0, 0, 0, 0);
         } finally {
             c.close();
         }
+    }
+
+    public synchronized long getProviderTokensSince(String providerId, long sinceMs) {
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT COALESCE(SUM(prompt_tokens + completion_tokens), 0) FROM usage_logs "
+                        + "WHERE provider_id=? AND created_at>=?",
+                new String[]{providerId != null ? providerId : "", String.valueOf(sinceMs)});
+        try { return c.moveToFirst() ? c.getLong(0) : 0L; } finally { c.close(); }
+    }
+
+    public synchronized List<ModelUsageRow> getUsageByModel(int limit) {
+        List<ModelUsageRow> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT provider_name, model, SUM(prompt_tokens), SUM(completion_tokens), COUNT(*) "
+                        + "FROM usage_logs GROUP BY provider_name, model "
+                        + "ORDER BY SUM(prompt_tokens + completion_tokens) DESC LIMIT " + Math.max(1, limit),
+                null);
+        try {
+            while (c.moveToNext()) {
+                out.add(new ModelUsageRow(c.getString(0), c.getString(1), c.getLong(2), c.getLong(3), c.getInt(4)));
+            }
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    public synchronized void clearUsageLogs() {
+        getWritableDatabase().delete("usage_logs", null, null);
+    }
+
+    // --- Sandbox Command Audit Logs ---
+
+    public synchronized void recordAudit(int sandboxLevel, String decision, String command, int exitCode, long durationMs) {
+        ContentValues cv = new ContentValues();
+        cv.put("sandbox_level", sandboxLevel);
+        cv.put("decision", decision != null ? decision : "");
+        cv.put("command", command != null ? command : "");
+        cv.put("exit_code", exitCode);
+        cv.put("duration_ms", Math.max(0L, durationMs));
+        cv.put("created_at", System.currentTimeMillis());
+        getWritableDatabase().insert("audit_logs", null, cv);
+        // Cap audit table to latest 500 entries
+        getWritableDatabase().execSQL("DELETE FROM audit_logs WHERE id NOT IN (SELECT id FROM audit_logs ORDER BY id DESC LIMIT 500)");
+    }
+
+    public synchronized List<AuditRow> listAuditLogs(int limit) {
+        List<AuditRow> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT sandbox_level, decision, command, exit_code, duration_ms, created_at "
+                        + "FROM audit_logs ORDER BY id DESC LIMIT " + Math.max(1, limit), null);
+        try {
+            while (c.moveToNext()) {
+                out.add(new AuditRow(c.getInt(0), c.getString(1), c.getString(2), c.getInt(3), c.getLong(4), c.getLong(5)));
+            }
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    public synchronized void clearAuditLogs() {
+        getWritableDatabase().delete("audit_logs", null, null);
     }
 }

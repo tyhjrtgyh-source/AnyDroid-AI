@@ -29,6 +29,7 @@ public class ProfileStore {
     private static final String KEY_APP_LANGUAGE = "app_language";
     private static final String KEY_THINKING_LEVEL = "thinking_level";
     private static final String KEY_CHIPS_VISIBLE = "chips_visible";
+    private static final String KEY_SANDBOX_LEVEL = "sandbox_level";
 
     public static final String EXEC_AUTO = "auto";
     public static final String EXEC_ROOT = "root";
@@ -308,6 +309,13 @@ public class ProfileStore {
 
     public boolean isChipsVisible() { return prefs.getBoolean(KEY_CHIPS_VISIBLE, true); }
     public void setChipsVisible(boolean visible) { prefs.edit().putBoolean(KEY_CHIPS_VISIBLE, visible).apply(); }
+
+    public int getSandboxLevel() {
+        return clamp(prefs.getInt(KEY_SANDBOX_LEVEL, com.anydroid.ai.exec.SandboxPolicy.LEVEL_ADMIN), 0, 3);
+    }
+    public void setSandboxLevel(int level) {
+        prefs.edit().putInt(KEY_SANDBOX_LEVEL, clamp(level, 0, 3)).apply();
+    }
 
     private static int clamp(int v, int min, int max) {
         return Math.max(min, Math.min(max, v));

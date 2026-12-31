@@ -22,6 +22,11 @@ public class MessageAdapter extends BaseAdapter {
     private static final int TYPE_AI = 1;
     private static final int TYPE_TOOL = 2;
 
+    public interface OnMessageActionListener {
+        void onMessageLongPressed(ChatMessage msg);
+        void onCardToggledPreserveScroll();
+    }
+
     private final Context context;
     private final LayoutInflater inflater;
     private final List<ChatMessage> items = new ArrayList<>();
@@ -29,10 +34,20 @@ public class MessageAdapter extends BaseAdapter {
     private final Set<Long> expandedReasoningIds = new HashSet<>();
     private ThemePalette palette = ThemePalette.DARK;
     private float bodySp = 14.5f;
+    private OnMessageActionListener actionListener;
+
+    // Live ephemeral footer rows (streaming AI bubble or live running shell command)
+    private String streamingReasoning = null;
+    private String streamingContent = null;
+    private String runningToolCmd = null;
 
     public MessageAdapter(Context context) {
         this.context = context;
         this.inflater = LayoutInflater.from(context);
+    }
+
+    public void setOnMessageActionListener(OnMessageActionListener listener) {
+        this.actionListener = listener;
     }
 
     public void applyTheme(ThemePalette palette, float bodySp) {
@@ -60,6 +75,27 @@ public class MessageAdapter extends BaseAdapter {
         }
     }
 
+    public void setStreamingDraft(String reasoning, String content) {
+        boolean hasR = reasoning != null && !reasoning.isEmpty();
+        boolean hasC = content != null && !content.isEmpty();
+        this.streamingReasoning = hasR ? reasoning : null;
+        this.streamingContent = hasC ? content : null;
+        notifyDataSetChanged();
+    }
+
+    public void setRunningTool(String command) {
+        this.runningToolCmd = (command != null && !command.trim().isEmpty()) ? command.trim() : null;
+        notifyDataSetChanged();
+    }
+
+    private boolean hasStreamingRow() {
+        return streamingReasoning != null || streamingContent != null;
+    }
+
+    private boolean hasRunningToolRow() {
+        return runningToolCmd != null;
+    }
+
     private static boolean shouldDisplay(ChatMessage m) {
         if (m == null) return false;
         if (ChatMessage.ROLE_ASSISTANT.equals(m.role)
@@ -71,15 +107,33 @@ public class MessageAdapter extends BaseAdapter {
     }
 
     @Override
-    public int getCount() { return items.size(); }
+    public int getCount() {
+        return items.size() + (hasStreamingRow() ? 1 : 0) + (hasRunningToolRow() ? 1 : 0);
+    }
 
     @Override
-    public ChatMessage getItem(int position) { return items.get(position); }
+    public ChatMessage getItem(int position) {
+        if (position < items.size()) {
+            return items.get(position);
+        }
+        int extra = position - items.size();
+        if (hasStreamingRow() && extra == 0) {
+            ChatMessage draft = ChatMessage.assistantRaw(0L,
+                    streamingContent != null ? streamingContent : "",
+                    streamingReasoning != null ? streamingReasoning : "",
+                    null, 0, 0, 0L);
+            draft.id = -9001L;
+            return draft;
+        }
+        ChatMessage runTool = ChatMessage.tool(0L, "running", "run_shell", runningToolCmd, "", -99);
+        runTool.id = -9002L;
+        return runTool;
+    }
 
     @Override
     public long getItemId(int position) {
-        ChatMessage m = items.get(position);
-        return m.id > 0 ? m.id : position;
+        ChatMessage m = getItem(position);
+        return m.id != 0 ? m.id : position;
     }
 
     @Override
@@ -87,7 +141,7 @@ public class MessageAdapter extends BaseAdapter {
 
     @Override
     public int getItemViewType(int position) {
-        String role = items.get(position).role;
+        String role = getItem(position).role;
         if (ChatMessage.ROLE_USER.equals(role)) return TYPE_USER;
         if (ChatMessage.ROLE_TOOL.equals(role)) return TYPE_TOOL;
         return TYPE_AI;
@@ -95,7 +149,7 @@ public class MessageAdapter extends BaseAdapter {
 
     @Override
     public View getView(int position, View convertView, ViewGroup parent) {
-        final ChatMessage msg = items.get(position);
+        final ChatMessage msg = getItem(position);
         int type = getItemViewType(position);
 
         if (type == TYPE_USER) {
@@ -107,7 +161,7 @@ public class MessageAdapter extends BaseAdapter {
             tv.setTextSize(bodySp);
             tv.setTextColor(0xFFFFFFFF);
             tv.setBackground(ThemePalette.rounded(context, palette.bgBubbleUser, 0, 14f));
-            bindLongPressCopy(tv, msg.content);
+            bindLongPressMenu(tv, msg);
             return convertView;
         }
 
@@ -121,30 +175,39 @@ public class MessageAdapter extends BaseAdapter {
             TextView tvContent = (TextView) convertView.findViewById(R.id.tvContent);
             TextView tvMeta = (TextView) convertView.findViewById(R.id.tvMetaStats);
 
+            boolean isDraft = (msg.id == -9001L);
             bubble.setBackground(ThemePalette.rounded(context, palette.bgBubbleAi, palette.border, 14f));
-            tvContent.setText(msg.content);
-            tvContent.setTextSize(bodySp);
-            tvContent.setTextColor(palette.textPrimary);
-            bindLongPressCopy(tvContent, msg.content);
+
+            if (msg.content != null && !msg.content.isEmpty()) {
+                tvContent.setVisibility(View.VISIBLE);
+                tvContent.setText(SimpleMarkdown.render(msg.content, palette));
+                tvContent.setTextSize(bodySp);
+                tvContent.setTextColor(palette.textPrimary);
+            } else {
+                tvContent.setVisibility(View.GONE);
+            }
+            if (!isDraft) {
+                bindLongPressMenu(tvContent, msg);
+            }
 
             final long rKey = msg.id > 0 ? msg.id : (position + 2000000L);
             boolean hasReasoning = msg.reasoningText != null && !msg.reasoningText.trim().isEmpty();
             if (hasReasoning) {
-                boolean rExpanded = expandedReasoningIds.contains(rKey);
+                // During live streaming of thinking-only chunks, keep expanded so user can read live!
+                boolean rExpanded = isDraft ? (msg.content == null || msg.content.isEmpty()) : expandedReasoningIds.contains(rKey);
                 tvReasonToggle.setVisibility(View.VISIBLE);
                 tvReasonToggle.setTextColor(palette.textMuted);
-                tvReasonToggle.setText(rExpanded
-                        ? context.getString(R.string.reasoning_expanded)
-                        : context.getString(R.string.reasoning_collapsed));
+                tvReasonToggle.setText(isDraft
+                        ? "⏳ 思考中…"
+                        : (rExpanded ? context.getString(R.string.reasoning_expanded) : context.getString(R.string.reasoning_collapsed)));
                 tvReasonToggle.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        if (expandedReasoningIds.contains(rKey)) {
-                            expandedReasoningIds.remove(rKey);
-                        } else {
-                            expandedReasoningIds.add(rKey);
-                        }
-                        notifyDataSetChanged();
+                        if (isDraft) return;
+                        if (expandedReasoningIds.contains(rKey)) expandedReasoningIds.remove(rKey);
+                        else expandedReasoningIds.add(rKey);
+                        if (actionListener != null) actionListener.onCardToggledPreserveScroll();
+                        else notifyDataSetChanged();
                     }
                 });
                 if (rExpanded) {
@@ -161,10 +224,10 @@ public class MessageAdapter extends BaseAdapter {
                 tvReasonBody.setVisibility(View.GONE);
             }
 
-            String meta = formatMetaStats(msg.promptTokens, msg.completionTokens, msg.durationMs);
+            String meta = isDraft ? "● 正在生成…" : formatMetaStats(msg.promptTokens, msg.completionTokens, msg.durationMs);
             if (!meta.isEmpty()) {
                 tvMeta.setVisibility(View.VISIBLE);
-                tvMeta.setTextColor(palette.textMuted);
+                tvMeta.setTextColor(isDraft ? palette.accent : palette.textMuted);
                 tvMeta.setText(meta);
             } else {
                 tvMeta.setVisibility(View.GONE);
@@ -172,12 +235,13 @@ public class MessageAdapter extends BaseAdapter {
             return convertView;
         }
 
-        // TYPE_TOOL: Collapsible command card
+        // TYPE_TOOL: Collapsible command card (or live running indicator when exitCode == -99)
         if (convertView == null) {
             convertView = inflater.inflate(R.layout.item_message_tool, parent, false);
         }
+        final boolean isLiveRunning = (msg.exitCode == -99);
         final long key = msg.id > 0 ? msg.id : (position + 1000000L);
-        final boolean expanded = expandedToolIds.contains(key);
+        final boolean expanded = !isLiveRunning && expandedToolIds.contains(key);
 
         TextView header = (TextView) convertView.findViewById(R.id.tvToolHeader);
         View body = convertView.findViewById(R.id.layoutToolBody);
@@ -191,6 +255,15 @@ public class MessageAdapter extends BaseAdapter {
         if (cmdPreview.length() > 64) {
             cmdPreview = cmdPreview.substring(0, 64) + "…";
         }
+
+        if (isLiveRunning) {
+            header.setTextColor(palette.accent);
+            header.setText("⏳ [执行中] " + cmdPreview);
+            body.setVisibility(View.GONE);
+            card.setOnClickListener(null);
+            return convertView;
+        }
+
         String statusBadge;
         if (msg.exitCode == 0) {
             statusBadge = "✓ 0";
@@ -227,24 +300,18 @@ public class MessageAdapter extends BaseAdapter {
         card.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (expandedToolIds.contains(key)) {
-                    expandedToolIds.remove(key);
-                } else {
-                    expandedToolIds.add(key);
-                }
-                notifyDataSetChanged();
+                if (expandedToolIds.contains(key)) expandedToolIds.remove(key);
+                else expandedToolIds.add(key);
+                if (actionListener != null) actionListener.onCardToggledPreserveScroll();
+                else notifyDataSetChanged();
             }
         });
         return convertView;
     }
 
     public static String formatTokenCount(int tokens) {
-        if (tokens >= 1000000) {
-            return String.format(Locale.US, "%.1fM", tokens / 1000000.0);
-        }
-        if (tokens >= 1000) {
-            return String.format(Locale.US, "%.1fk", tokens / 1000.0);
-        }
+        if (tokens >= 1000000) return String.format(Locale.US, "%.1fM", tokens / 1000000.0);
+        if (tokens >= 1000) return String.format(Locale.US, "%.1fk", tokens / 1000.0);
         return String.valueOf(Math.max(0, tokens));
     }
 
@@ -261,11 +328,15 @@ public class MessageAdapter extends BaseAdapter {
         return sb.toString();
     }
 
-    private void bindLongPressCopy(View v, final String text) {
+    private void bindLongPressMenu(View v, final ChatMessage msg) {
         v.setOnLongClickListener(new View.OnLongClickListener() {
             @Override
             public boolean onLongClick(View view) {
-                copyToClipboard(text);
+                if (actionListener != null) {
+                    actionListener.onMessageLongPressed(msg);
+                } else {
+                    copyToClipboard(msg.content);
+                }
                 return true;
             }
         });
@@ -278,7 +349,6 @@ public class MessageAdapter extends BaseAdapter {
                 cm.setPrimaryClip(ClipData.newPlainText("AnyDroidAI", text != null ? text : ""));
                 Toast.makeText(context, R.string.toast_copied, Toast.LENGTH_SHORT).show();
             }
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) {}
     }
 }

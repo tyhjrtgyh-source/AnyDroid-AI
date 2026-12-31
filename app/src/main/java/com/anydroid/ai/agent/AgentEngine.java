@@ -1,9 +1,9 @@
 package com.anydroid.ai.agent;
 
-import com.anydroid.ai.exec.CommandGuard;
 import com.anydroid.ai.exec.ExecResult;
 import com.anydroid.ai.exec.OutputTruncator;
 import com.anydroid.ai.exec.PersistentShellSession;
+import com.anydroid.ai.exec.SandboxPolicy;
 import com.anydroid.ai.exec.ShellExecutor;
 import com.anydroid.ai.model.ApiProfile;
 import com.anydroid.ai.model.ChatMessage;
@@ -21,8 +21,23 @@ public class AgentEngine {
     private static final int CONTEXT_KEEP_RECENT_TOOLS = 10;
     private static final int MAX_CMD_TIMEOUT_SEC = 300;
 
+    public interface ApprovalHandler {
+        boolean requestApproval(String command, String riskReason, int sandboxLevel);
+    }
+
+    public interface LiveListener {
+        void onStreamUpdate(String reasoningSoFar, String contentSoFar);
+        void onStreamClear();
+        void onToolRunning(String command);
+        void onUsageLogged(int promptTokens, int completionTokens, long durationMs);
+        void onAuditLogged(int sandboxLevel, String decision, String command, int exitCode, long durationMs);
+    }
+
     private final OpenAiClient client;
     private PersistentShellSession shellSession;
+    private int sandboxLevel = SandboxPolicy.LEVEL_ADMIN;
+    private ApprovalHandler approvalHandler;
+    private LiveListener liveListener;
 
     public AgentEngine(OpenAiClient client) {
         this.client = client;
@@ -30,6 +45,18 @@ public class AgentEngine {
 
     public void setShellSession(PersistentShellSession shellSession) {
         this.shellSession = shellSession;
+    }
+
+    public void setSandboxLevel(int sandboxLevel) {
+        this.sandboxLevel = sandboxLevel;
+    }
+
+    public void setApprovalHandler(ApprovalHandler approvalHandler) {
+        this.approvalHandler = approvalHandler;
+    }
+
+    public void setLiveListener(LiveListener liveListener) {
+        this.liveListener = liveListener;
     }
 
     public void runTask(ApiProfile profile, long sessionId, List<ChatMessage> existingHistory,
@@ -41,9 +68,6 @@ public class AgentEngine {
                 OpenAiClient.THINKING_DEFAULT, cancelFlag, callback);
     }
 
-    /**
-     * @param maxSteps <= 0 means UNLIMITED autonomous steps until the model finishes or cancelFlag is set.
-     */
     public void runTask(ApiProfile profile, long sessionId, List<ChatMessage> existingHistory,
                         String userPrompt, ShellExecutor executorOrNull,
                         int maxSteps, int defaultTimeoutSec, int maxOutputChars,
@@ -82,9 +106,9 @@ public class AgentEngine {
                 return;
             }
 
-            OpenAiResponse resp = (thinkingLevel == null || OpenAiClient.THINKING_DEFAULT.equals(thinkingLevel))
-                    ? client.chatCompletion(profile, apiMessages, allowTools, cancelFlag)
-                    : client.chatCompletion(profile, apiMessages, allowTools, thinkingLevel, cancelFlag);
+            OpenAiResponse resp = callModel(profile, apiMessages, allowTools, thinkingLevel, cancelFlag);
+            if (liveListener != null) liveListener.onStreamClear();
+
             if (cancelFlag != null && cancelFlag.get()) {
                 finish(callback, "已手动停止");
                 return;
@@ -98,6 +122,9 @@ public class AgentEngine {
             totalPromptTokens += resp.promptTokens;
             totalCompletionTokens += resp.completionTokens;
             totalDurationMs += resp.durationMs;
+            if (liveListener != null && (resp.promptTokens > 0 || resp.completionTokens > 0 || resp.durationMs > 0)) {
+                liveListener.onUsageLogged(resp.promptTokens, resp.completionTokens, resp.durationMs);
+            }
 
             if (resp.toolCalls == null || resp.toolCalls.isEmpty()) {
                 String text = resp.assistantText;
@@ -148,6 +175,31 @@ public class AgentEngine {
         finish(callback, "达到步数上限");
     }
 
+    private OpenAiResponse callModel(ApiProfile profile, JSONArray apiMessages, boolean allowTools,
+                                     String thinkingLevel, AtomicBoolean cancelFlag) {
+        if (liveListener != null) {
+            final StringBuilder rBuf = new StringBuilder();
+            final StringBuilder cBuf = new StringBuilder();
+            return client.chatCompletionStream(profile, apiMessages, allowTools, thinkingLevel, cancelFlag,
+                    new OpenAiClient.StreamListener() {
+                        @Override
+                        public void onReasoningDelta(String delta) {
+                            rBuf.append(delta);
+                            liveListener.onStreamUpdate(rBuf.toString(), cBuf.toString());
+                        }
+
+                        @Override
+                        public void onContentDelta(String delta) {
+                            cBuf.append(delta);
+                            liveListener.onStreamUpdate(rBuf.toString(), cBuf.toString());
+                        }
+                    });
+        }
+        return (thinkingLevel == null || OpenAiClient.THINKING_DEFAULT.equals(thinkingLevel))
+                ? client.chatCompletion(profile, apiMessages, allowTools, cancelFlag)
+                : client.chatCompletion(profile, apiMessages, allowTools, thinkingLevel, cancelFlag);
+    }
+
     private ChatMessage executeSingleTool(long sessionId, ToolCall tc, ShellExecutor executor,
                                           int defaultTimeoutSec, int maxOutputChars, AtomicBoolean cancelFlag) {
         if (!"run_shell".equals(tc.name)) {
@@ -170,21 +222,44 @@ public class AgentEngine {
         if (command.trim().isEmpty()) {
             return ChatMessage.tool(sessionId, tc.id, tc.name, command, "[ERROR] command 参数为空", -1);
         }
-        String blockReason = CommandGuard.check(command);
-        if (blockReason != null) {
-            ExecResult blocked = ExecResult.blocked(blockReason);
+
+        SandboxPolicy.EvalResult eval = SandboxPolicy.evaluate(sandboxLevel, command);
+        if (eval.decision == SandboxPolicy.Decision.DENY) {
+            logAudit("DENY", command, -2, 0L);
+            ExecResult blocked = ExecResult.blocked(eval.reason);
             return ChatMessage.tool(sessionId, tc.id, tc.name, command, blocked.output, blocked.exitCode);
         }
+
+        if (eval.decision == SandboxPolicy.Decision.ASK_APPROVAL) {
+            boolean approved = approvalHandler != null && approvalHandler.requestApproval(command, eval.reason, sandboxLevel);
+            if (!approved) {
+                logAudit("USER_DENIED", command, -2, 0L);
+                return ChatMessage.tool(sessionId, tc.id, tc.name, command,
+                        "[DENIED] 用户拒绝执行此敏感命令（" + eval.reason + "）", -2);
+            }
+        }
+
         if (executor == null) {
             return ChatMessage.tool(sessionId, tc.id, tc.name, command, "[ERROR] 当前无可用高权限执行器", -1);
         }
 
+        if (liveListener != null) {
+            liveListener.onToolRunning(command);
+        }
         ExecResult res = (shellSession != null)
                 ? shellSession.exec(executor, command, timeoutSec, cancelFlag)
                 : executor.exec(command, timeoutSec, cancelFlag);
+        logAudit(eval.decision == SandboxPolicy.Decision.ASK_APPROVAL ? "APPROVED" : "ALLOW",
+                command, res.exitCode, res.durationMs);
         String truncated = OutputTruncator.truncate(res.output, maxOutputChars);
         String formatted = "exit_code=" + res.exitCode + " (" + res.durationMs + "ms)\n" + truncated;
         return ChatMessage.tool(sessionId, tc.id, tc.name, command, formatted.trim(), res.exitCode);
+    }
+
+    private void logAudit(String decision, String command, int exitCode, long durationMs) {
+        if (liveListener != null) {
+            liveListener.onAuditLogged(sandboxLevel, decision, command, exitCode, durationMs);
+        }
     }
 
     private static void appendAssistantNotice(List<ChatMessage> working, long sessionId, String text, AgentCallback cb) {

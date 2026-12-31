@@ -293,4 +293,51 @@ public class AgentEngineTest {
         assertEquals(23, turn.get());
         assertEquals("22步任务全部完成", appended.get(appended.size() - 1).content);
     }
+
+    @Test
+    public void testSandboxApprovalRejectsHighRiskCommandWhenUserDenies() {
+        final AtomicInteger turn = new AtomicInteger(0);
+        OpenAiClient fakeClient = new OpenAiClient() {
+            @Override
+            public OpenAiResponse chatCompletion(ApiProfile p, JSONArray msgs, boolean includeTools, AtomicBoolean cancel) {
+                if (turn.getAndIncrement() == 0) {
+                    ToolCall tc = new ToolCall("c_un", "run_shell", "{\"command\":\"pm uninstall com.example.app\"}");
+                    String raw = "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c_un\",\"type\":\"function\",\"function\":{\"name\":\"run_shell\",\"arguments\":\"{\\\"command\\\":\\\"pm uninstall com.example.app\\\"}\"}}]}";
+                    return OpenAiResponse.ok(200, "", "", raw, Collections.singletonList(tc));
+                }
+                return OpenAiResponse.ok(200, "已按你的决定取消卸载。", "", "{\"role\":\"assistant\",\"content\":\"已按你的决定取消卸载。\"}",
+                        Collections.<ToolCall>emptyList());
+            }
+        };
+        final AtomicBoolean execInvoked = new AtomicBoolean(false);
+        ShellExecutor fakeExec = new ShellExecutor() {
+            @Override public String getModeName() { return "Root"; }
+            @Override public boolean isAvailable() { return true; }
+            @Override public ExecResult exec(String cmd, int timeoutSec, AtomicBoolean cancelFlag) {
+                execInvoked.set(true);
+                return ExecResult.ok("Success", 5);
+            }
+        };
+
+        final List<ChatMessage> appended = new ArrayList<>();
+        AgentEngine engine = new AgentEngine(fakeClient);
+        engine.setSandboxLevel(com.anydroid.ai.exec.SandboxPolicy.LEVEL_ADMIN);
+        engine.setApprovalHandler(new AgentEngine.ApprovalHandler() {
+            @Override
+            public boolean requestApproval(String command, String riskReason, int level) {
+                return false; // user denies
+            }
+        });
+
+        engine.runTask(dummyProfile(), 1L, new ArrayList<ChatMessage>(), "uninstall app", fakeExec,
+                0, 30, 12000, "SYS", new AtomicBoolean(false), new AgentCallback() {
+                    @Override public void onStepStart(int step, int maxSteps) {}
+                    @Override public void onMessageAppended(ChatMessage msg) { appended.add(msg); }
+                    @Override public void onFinished(String statusText) {}
+                });
+
+        assertFalse("Denied command MUST NOT execute", execInvoked.get());
+        assertEquals(ChatMessage.ROLE_TOOL, appended.get(2).role);
+        assertTrue(appended.get(2).content.contains("DENIED"));
+    }
 }

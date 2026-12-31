@@ -16,6 +16,9 @@ public class ApiProvider {
     public String selectedModel;
     public Double temperature;
     public Integer maxTokens;
+    public Long dailyQuotaTokens;        // optional daily free/budget quota, e.g. 100000000 (100M)
+    public Double pricePerMillionInput;  // optional $/¥ per 1M input tokens
+    public Double pricePerMillionOutput; // optional $/¥ per 1M output tokens
 
     public ApiProvider() {
         this.models = new ArrayList<>();
@@ -24,6 +27,13 @@ public class ApiProvider {
     public ApiProvider(String id, String name, String baseUrl, String apiKey,
                        List<String> models, String selectedModel,
                        Double temperature, Integer maxTokens) {
+        this(id, name, baseUrl, apiKey, models, selectedModel, temperature, maxTokens, null, null, null);
+    }
+
+    public ApiProvider(String id, String name, String baseUrl, String apiKey,
+                       List<String> models, String selectedModel,
+                       Double temperature, Integer maxTokens,
+                       Long dailyQuotaTokens, Double pricePerMillionInput, Double pricePerMillionOutput) {
         this.id = (id != null && !id.trim().isEmpty()) ? id.trim() : UUID.randomUUID().toString();
         this.name = name != null ? name.trim() : "";
         this.baseUrl = baseUrl != null ? baseUrl.trim() : "";
@@ -44,6 +54,9 @@ public class ApiProvider {
         }
         this.temperature = temperature;
         this.maxTokens = maxTokens;
+        this.dailyQuotaTokens = (dailyQuotaTokens != null && dailyQuotaTokens > 0) ? dailyQuotaTokens : null;
+        this.pricePerMillionInput = (pricePerMillionInput != null && pricePerMillionInput >= 0) ? pricePerMillionInput : null;
+        this.pricePerMillionOutput = (pricePerMillionOutput != null && pricePerMillionOutput >= 0) ? pricePerMillionOutput : null;
     }
 
     public void addModel(String model) {
@@ -83,12 +96,11 @@ public class ApiProvider {
         }
         obj.put("models", arr);
         obj.put("selectedModel", getEffectiveModel());
-        if (temperature != null) {
-            obj.put("temperature", temperature);
-        }
-        if (maxTokens != null) {
-            obj.put("maxTokens", maxTokens);
-        }
+        if (temperature != null) obj.put("temperature", temperature);
+        if (maxTokens != null) obj.put("maxTokens", maxTokens);
+        if (dailyQuotaTokens != null) obj.put("dailyQuotaTokens", dailyQuotaTokens);
+        if (pricePerMillionInput != null) obj.put("pricePerMillionInput", pricePerMillionInput);
+        if (pricePerMillionOutput != null) obj.put("pricePerMillionOutput", pricePerMillionOutput);
         return obj;
     }
 
@@ -114,6 +126,25 @@ public class ApiProvider {
         String selected = obj.optString("selectedModel", single);
         Double temp = (obj.has("temperature") && !obj.isNull("temperature")) ? obj.optDouble("temperature") : null;
         Integer maxT = (obj.has("maxTokens") && !obj.isNull("maxTokens")) ? obj.optInt("maxTokens") : null;
-        return new ApiProvider(id, name, baseUrl, apiKey, models, selected, temp, maxT);
+        Long quota = (obj.has("dailyQuotaTokens") && !obj.isNull("dailyQuotaTokens")) ? obj.optLong("dailyQuotaTokens") : null;
+        Double pIn = (obj.has("pricePerMillionInput") && !obj.isNull("pricePerMillionInput")) ? obj.optDouble("pricePerMillionInput") : null;
+        Double pOut = (obj.has("pricePerMillionOutput") && !obj.isNull("pricePerMillionOutput")) ? obj.optDouble("pricePerMillionOutput") : null;
+        return new ApiProvider(id, name, baseUrl, apiKey, models, selected, temp, maxT, quota, pIn, pOut);
+    }
+
+    /** Parses shorthand like "100M", "500k", "100000000" into token counts. */
+    public static Long parseQuotaShorthand(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return null;
+        String s = raw.trim().toUpperCase();
+        try {
+            double mult = 1.0;
+            if (s.endsWith("B")) { mult = 1_000_000_000.0; s = s.substring(0, s.length() - 1).trim(); }
+            else if (s.endsWith("M")) { mult = 1_000_000.0; s = s.substring(0, s.length() - 1).trim(); }
+            else if (s.endsWith("K")) { mult = 1_000.0; s = s.substring(0, s.length() - 1).trim(); }
+            long v = (long) Math.round(Double.parseDouble(s) * mult);
+            return v > 0 ? v : null;
+        } catch (Throwable t) {
+            return null;
+        }
     }
 }

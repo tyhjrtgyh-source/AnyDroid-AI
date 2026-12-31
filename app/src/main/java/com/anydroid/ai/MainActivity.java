@@ -13,6 +13,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
+import android.widget.AbsListView;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -20,10 +21,10 @@ import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-import com.anydroid.ai.agent.AgentEngine;
 import com.anydroid.ai.agent.AgentService;
 import com.anydroid.ai.exec.ExecutorManager;
 import com.anydroid.ai.exec.PlatformBridge;
+import com.anydroid.ai.exec.SandboxPolicy;
 import com.anydroid.ai.exec.ShellExecutor;
 import com.anydroid.ai.model.ApiProfile;
 import com.anydroid.ai.model.ApiProvider;
@@ -39,6 +40,7 @@ import com.anydroid.ai.storage.SkillStore;
 import com.anydroid.ai.ui.LocaleHelper;
 import com.anydroid.ai.ui.MessageAdapter;
 import com.anydroid.ai.ui.ThemePalette;
+import com.anydroid.ai.ui.UsageDashboardDialog;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
@@ -66,6 +68,7 @@ public class MainActivity extends Activity implements AgentService.UiListener {
     private TextView btnPrivStatus;
     private TextView btnSettings;
     private TextView btnMore;
+    private TextView btnScrollBottom;
     private TextView tvRunBanner;
     private ListView listMessages;
     private EditText etInput;
@@ -77,6 +80,10 @@ public class MainActivity extends Activity implements AgentService.UiListener {
     private volatile boolean privilegeProbed = false;
     private String appliedLang = "";
     private ThemePalette palette = ThemePalette.DARK;
+
+    // Smart non-intrusive scroll tracking: never yank user away while reading thinking/history!
+    private boolean autoStickBottom = true;
+    private boolean userDraggingList = false;
 
     @Override
     protected void attachBaseContext(Context newBase) {
@@ -109,13 +116,54 @@ public class MainActivity extends Activity implements AgentService.UiListener {
         btnPrivStatus = (TextView) findViewById(R.id.btnPrivStatus);
         btnSettings = (TextView) findViewById(R.id.btnSettings);
         btnMore = (TextView) findViewById(R.id.btnMore);
+        btnScrollBottom = (TextView) findViewById(R.id.btnScrollBottom);
         tvRunBanner = (TextView) findViewById(R.id.tvRunBanner);
         listMessages = (ListView) findViewById(R.id.listMessages);
         etInput = (EditText) findViewById(R.id.etInput);
         btnSend = (TextView) findViewById(R.id.btnSend);
 
         adapter = new MessageAdapter(this);
+        adapter.setOnMessageActionListener(new MessageAdapter.OnMessageActionListener() {
+            @Override
+            public void onMessageLongPressed(ChatMessage msg) {
+                showMessageActionMenu(msg);
+            }
+
+            @Override
+            public void onCardToggledPreserveScroll() {
+                refreshAdapterPreservingScroll();
+            }
+        });
         listMessages.setAdapter(adapter);
+
+        // Smart scroll listener: pause auto-scroll the moment user scrolls up to inspect reasoning/output
+        listMessages.setOnScrollListener(new AbsListView.OnScrollListener() {
+            @Override
+            public void onScrollStateChanged(AbsListView view, int scrollState) {
+                if (scrollState == SCROLL_STATE_TOUCH_SCROLL) {
+                    userDraggingList = true;
+                } else if (scrollState == SCROLL_STATE_IDLE) {
+                    userDraggingList = false;
+                    updateAutoStickState();
+                }
+            }
+
+            @Override
+            public void onScroll(AbsListView view, int firstVisibleItem, int visibleItemCount, int totalItemCount) {
+                if (userDraggingList) {
+                    updateAutoStickState();
+                }
+            }
+        });
+
+        btnScrollBottom.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                autoStickBottom = true;
+                btnScrollBottom.setVisibility(View.GONE);
+                scrollToBottomForce();
+            }
+        });
 
         btnSessions.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showSessionsDialog(); }
@@ -141,6 +189,53 @@ public class MainActivity extends Activity implements AgentService.UiListener {
         applyThemeAndTypography();
         loadOrCreateSession();
         handleIncomingShareIntent(getIntent());
+    }
+
+    private void updateAutoStickState() {
+        int total = adapter.getCount();
+        if (total == 0) {
+            autoStickBottom = true;
+            btnScrollBottom.setVisibility(View.GONE);
+            return;
+        }
+        int lastVis = listMessages.getLastVisiblePosition();
+        boolean atBottom = (lastVis >= total - 1);
+        if (atBottom && listMessages.getChildCount() > 0) {
+            View lastChild = listMessages.getChildAt(listMessages.getChildCount() - 1);
+            if (lastChild != null && lastChild.getBottom() > listMessages.getHeight() + 60) {
+                atBottom = false;
+            }
+        }
+        autoStickBottom = atBottom;
+        if (atBottom) {
+            btnScrollBottom.setVisibility(View.GONE);
+        }
+    }
+
+    private void refreshAdapterPreservingScroll() {
+        int firstPos = listMessages.getFirstVisiblePosition();
+        View firstChild = listMessages.getChildAt(0);
+        int topOffset = firstChild != null ? firstChild.getTop() : 0;
+        adapter.notifyDataSetChanged();
+        listMessages.setSelectionFromTop(firstPos, topOffset);
+    }
+
+    private void scrollIfStickingOrShowBadge() {
+        if (autoStickBottom) {
+            scrollToBottomForce();
+        } else {
+            btnScrollBottom.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void scrollToBottomForce() {
+        if (adapter.getCount() > 0) {
+            listMessages.post(new Runnable() {
+                @Override public void run() {
+                    listMessages.setSelection(adapter.getCount() - 1);
+                }
+            });
+        }
     }
 
     @Override
@@ -213,6 +308,7 @@ public class MainActivity extends Activity implements AgentService.UiListener {
         btnSettings.setTextColor(palette.textPrimary);
         btnMore.setBackground(ThemePalette.rounded(this, palette.bgPill, palette.border, 12f));
         btnMore.setTextColor(palette.textPrimary);
+        btnScrollBottom.setBackground(ThemePalette.rounded(this, palette.accent, 0, 18f));
 
         etInput.setBackground(ThemePalette.rounded(this, palette.bgInput, palette.border, 14f));
         etInput.setTextColor(palette.textPrimary);
@@ -234,38 +330,153 @@ public class MainActivity extends Activity implements AgentService.UiListener {
         }
     }
 
-    /**
-     * Single calm "+" drawer keeping the main chat view 100% uncluttered.
-     */
     private void showQuickMenuDialog() {
-        int msgCount = currentSessionId > 0 ? dbHelper.getSessionMessageCount(currentSessionId) : 0;
-        int totalTok = currentSessionId > 0 ? dbHelper.getSessionTokenTotal(currentSessionId) : 0;
         String cwd = AgentService.getSharedShellSession().getCurrentDir();
-
+        int sbLevel = profileStore.getSandboxLevel();
         String[] items = new String[]{
+                "📊 用量与额度仪表盘 / 审计日志",
+                "🛡 沙箱安全分级：" + sandboxLevelName(sbLevel),
                 getString(R.string.thinking_prefix) + " " + thinkingLabel(profileStore.getThinkingLevel()),
                 "⚡ 快捷指令 & !免Token命令",
                 getString(R.string.skills_badge_fmt, skillStore.countEnabled()) + " (SKILL.md)",
-                getString(R.string.strip_ctx_fmt, Math.min(msgCount, AgentEngine.CONTEXT_MAX_MESSAGES),
-                        AgentEngine.CONTEXT_MAX_MESSAGES, MessageAdapter.formatTokenCount(totalTok)),
                 "重置终端目录 (当前: " + cwd + ")"
         };
         new AlertDialog.Builder(this)
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
-                        if (which == 0) showThinkingPicker();
-                        else if (which == 1) showQuickChipsDialog();
-                        else if (which == 2) showSkillsDialog();
-                        else if (which == 3) {
-                            Toast.makeText(MainActivity.this, items[3], Toast.LENGTH_SHORT).show();
-                        } else if (which == 4) {
+                        if (which == 0) UsageDashboardDialog.show(MainActivity.this, dbHelper, profileStore, palette);
+                        else if (which == 1) showSandboxLevelPicker();
+                        else if (which == 2) showThinkingPicker();
+                        else if (which == 3) showQuickChipsDialog();
+                        else if (which == 4) showSkillsDialog();
+                        else if (which == 5) {
                             AgentService.getSharedShellSession().reset();
                             Toast.makeText(MainActivity.this, "CWD reset to /", Toast.LENGTH_SHORT).show();
                         }
                     }
                 })
                 .show();
+    }
+
+    private static String sandboxLevelName(int level) {
+        if (level <= SandboxPolicy.LEVEL_READONLY) return "L0 只读观察";
+        if (level == SandboxPolicy.LEVEL_SANDBOX) return "L1 沙箱可控";
+        if (level == SandboxPolicy.LEVEL_ADMIN) return "L2 自由管理员";
+        return "L3 极客无双";
+    }
+
+    private void showSandboxLevelPicker() {
+        String[] labels = new String[]{
+                "L0 只读观察（仅允许查询，禁止一切写入或改设置）",
+                "L1 沙箱可控（专属沙箱目录免问，越界写/改系统需弹窗审批）",
+                "L2 自由管理员（日常全放行，仅卸载/重启/防火墙/系统目录需审批）",
+                "L3 极客无双（测试机专用，仅留防变砖红线，零弹窗打扰）"
+        };
+        int cur = profileStore.getSandboxLevel();
+        new AlertDialog.Builder(this)
+                .setTitle("🛡 选择沙箱安全分级")
+                .setSingleChoiceItems(labels, cur, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        profileStore.setSandboxLevel(which);
+                        Toast.makeText(MainActivity.this, "已切换：" + sandboxLevelName(which), Toast.LENGTH_SHORT).show();
+                        dialog.dismiss();
+                    }
+                })
+                .setNegativeButton(R.string.btn_cancel, null)
+                .show();
+    }
+
+    private void showMessageActionMenu(final ChatMessage msg) {
+        final boolean isUser = ChatMessage.ROLE_USER.equals(msg.role);
+        final List<String> opts = new ArrayList<>();
+        opts.add("复制全文");
+        opts.add("自由划词选择复制");
+        if (isUser) {
+            opts.add("编辑并重新发送");
+        } else {
+            opts.add("重新生成此回复");
+        }
+        opts.add("导出整段会话为 Markdown");
+
+        new AlertDialog.Builder(this)
+                .setItems(opts.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        if (which == 0) {
+                            copyText(msg.content);
+                        } else if (which == 1) {
+                            showFreeSelectDialog(msg.content);
+                        } else if (which == 2) {
+                            if (AgentService.isRunning()) {
+                                Toast.makeText(MainActivity.this, R.string.toast_stopping, Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                            if (isUser) {
+                                etInput.setText(msg.content);
+                                etInput.setSelection(etInput.getText().length());
+                                dbHelper.deleteMessagesFrom(currentSessionId, msg.id);
+                                reloadCurrentSessionMessages();
+                            } else {
+                                regenerateFromAssistant(msg);
+                            }
+                        } else if (which == 3) {
+                            exportSessionMarkdown();
+                        }
+                    }
+                })
+                .show();
+    }
+
+    private void showFreeSelectDialog(String text) {
+        TextView tv = new TextView(this);
+        float d = getResources().getDisplayMetrics().density;
+        int pad = (int) (14 * d);
+        tv.setPadding(pad, pad, pad, pad);
+        tv.setText(text != null ? text : "");
+        tv.setTextIsSelectable(true);
+        tv.setTextSize(14f);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(tv);
+        new AlertDialog.Builder(this)
+                .setTitle("长按拖动自由选字")
+                .setView(sv)
+                .setPositiveButton(R.string.btn_close, null)
+                .show();
+    }
+
+    private void regenerateFromAssistant(ChatMessage aiMsg) {
+        List<ChatMessage> all = dbHelper.getMessages(currentSessionId);
+        ChatMessage lastUserBefore = null;
+        for (ChatMessage m : all) {
+            if (m.id >= aiMsg.id) break;
+            if (ChatMessage.ROLE_USER.equals(m.role)) lastUserBefore = m;
+        }
+        if (lastUserBefore == null) {
+            Toast.makeText(this, "未找到对应的上一条提问", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String prompt = lastUserBefore.content;
+        dbHelper.deleteMessagesFrom(currentSessionId, lastUserBefore.id);
+        reloadCurrentSessionMessages();
+        dispatchPromptText(prompt);
+    }
+
+    private void exportSessionMarkdown() {
+        List<ChatMessage> all = dbHelper.getMessages(currentSessionId);
+        StringBuilder sb = new StringBuilder();
+        sb.append("# AnyDroid AI Session Export\n\n");
+        for (ChatMessage m : all) {
+            if (ChatMessage.ROLE_USER.equals(m.role)) {
+                sb.append("## User\n").append(m.content).append("\n\n");
+            } else if (ChatMessage.ROLE_TOOL.equals(m.role)) {
+                sb.append("```sh\n$ ").append(m.toolArgs).append("\n").append(m.content).append("\n```\n\n");
+            } else if (m.content != null && !m.content.trim().isEmpty()) {
+                sb.append("## Assistant\n").append(m.content).append("\n\n");
+            }
+        }
+        copyText(sb.toString());
     }
 
     private void showQuickChipsDialog() {
@@ -278,7 +489,7 @@ public class MainActivity extends Activity implements AgentService.UiListener {
         labels[chips.size()] = "+ 新增快捷指令";
 
         new AlertDialog.Builder(this)
-                .setTitle("快捷指令（点选填入输入框）")
+                .setTitle("快捷指令")
                 .setItems(labels, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
@@ -357,17 +568,9 @@ public class MainActivity extends Activity implements AgentService.UiListener {
     private void reloadCurrentSessionMessages() {
         if (currentSessionId <= 0) return;
         adapter.setMessages(dbHelper.getMessages(currentSessionId));
-        scrollToBottom();
-    }
-
-    private void scrollToBottom() {
-        if (adapter.getCount() > 0) {
-            listMessages.post(new Runnable() {
-                @Override public void run() {
-                    listMessages.setSelection(adapter.getCount() - 1);
-                }
-            });
-        }
+        autoStickBottom = true;
+        btnScrollBottom.setVisibility(View.GONE);
+        scrollToBottomForce();
     }
 
     private void refreshActiveProfileLabel() {
@@ -399,7 +602,7 @@ public class MainActivity extends Activity implements AgentService.UiListener {
                 OpenAiClient.THINKING_DEFAULT, OpenAiClient.THINKING_OFF,
                 OpenAiClient.THINKING_LOW, OpenAiClient.THINKING_MEDIUM, OpenAiClient.THINKING_HIGH
         };
-        String[] labels = new String[]{
+        final String[] labels = new String[]{
                 getString(R.string.thinking_default), getString(R.string.thinking_off),
                 getString(R.string.thinking_low), getString(R.string.thinking_medium), getString(R.string.thinking_high)
         };
@@ -498,9 +701,8 @@ public class MainActivity extends Activity implements AgentService.UiListener {
                 .setItems(new String[]{"新建技能卡", "从剪贴板导入", "选择本地 .md 文件导入"}, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
-                        if (which == 0) {
-                            showCreateSkillDialog();
-                        } else if (which == 1) {
+                        if (which == 0) showCreateSkillDialog();
+                        else if (which == 1) {
                             String clip = readClipboard();
                             if (clip.trim().isEmpty()) {
                                 Toast.makeText(MainActivity.this, "Clipboard is empty", Toast.LENGTH_SHORT).show();
@@ -630,6 +832,8 @@ public class MainActivity extends Activity implements AgentService.UiListener {
 
     private void dispatchPromptText(String text) {
         if (text == null || text.trim().isEmpty()) return;
+        autoStickBottom = true;
+        btnScrollBottom.setVisibility(View.GONE);
         String trimmed = text.trim();
         if (trimmed.startsWith("!") && trimmed.length() > 1) {
             AgentService.runDirectShell(this, currentSessionId, trimmed.substring(1).trim());
@@ -766,12 +970,15 @@ public class MainActivity extends Activity implements AgentService.UiListener {
                 : "[" + edition + "] " + getString(R.string.status_no_priv);
         AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle(R.string.dlg_priv_title)
-                .setMessage(status + "\nMode: " + profileStore.getExecMode()
+                .setMessage(status + "\n沙箱级别: " + sandboxLevelName(profileStore.getSandboxLevel())
+                        + "\nMode: " + profileStore.getExecMode()
                         + "\nCWD: " + AgentService.getSharedShellSession().getCurrentDir())
                 .setPositiveButton(R.string.btn_reprobe, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) { refreshPrivilegeAsync(true); }
                 })
-                .setNegativeButton(R.string.btn_close, null);
+                .setNegativeButton("切沙箱级别", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { showSandboxLevelPicker(); }
+                });
 
         if (PlatformBridge.supportsAccessibilityFallback() && detectedPrivName == null) {
             b.setNeutralButton("开启无障碍控机", new DialogInterface.OnClickListener() {
@@ -814,6 +1021,8 @@ public class MainActivity extends Activity implements AgentService.UiListener {
         } catch (Throwable ignored) {}
     }
 
+    // --- AgentService.UiListener callbacks (100% smart non-intrusive scrolling!) ---
+
     @Override
     public void onRunningChanged(boolean running, int step, int maxSteps) {
         updateSendButtonStyle(running);
@@ -831,8 +1040,62 @@ public class MainActivity extends Activity implements AgentService.UiListener {
     public void onMessageAdded(long sessionId, ChatMessage msg) {
         if (sessionId == currentSessionId) {
             adapter.appendMessage(msg);
-            scrollToBottom();
+            scrollIfStickingOrShowBadge();
         }
+    }
+
+    @Override
+    public void onStreamUpdate(long sessionId, String reasoningSoFar, String contentSoFar) {
+        if (sessionId == currentSessionId) {
+            int firstPos = listMessages.getFirstVisiblePosition();
+            View firstChild = listMessages.getChildAt(0);
+            int topOffset = firstChild != null ? firstChild.getTop() : 0;
+
+            adapter.setStreamingDraft(reasoningSoFar, contentSoFar);
+            if (autoStickBottom) {
+                scrollToBottomForce();
+            } else {
+                listMessages.setSelectionFromTop(firstPos, topOffset);
+                if (reasoningSoFar != null || contentSoFar != null) {
+                    btnScrollBottom.setVisibility(View.VISIBLE);
+                }
+            }
+        }
+    }
+
+    @Override
+    public void onToolRunning(long sessionId, String command) {
+        if (sessionId == currentSessionId) {
+            int firstPos = listMessages.getFirstVisiblePosition();
+            View firstChild = listMessages.getChildAt(0);
+            int topOffset = firstChild != null ? firstChild.getTop() : 0;
+
+            adapter.setRunningTool(command);
+            if (autoStickBottom) {
+                scrollToBottomForce();
+            } else {
+                listMessages.setSelectionFromTop(firstPos, topOffset);
+                if (command != null) {
+                    btnScrollBottom.setVisibility(View.VISIBLE);
+                }
+            }
+        }
+    }
+
+    @Override
+    public void onApprovalRequested(final int requestId, String command, String riskReason, int sandboxLevel) {
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("🛡 沙箱审批 (" + SandboxPolicy.levelTag(sandboxLevel) + ")")
+                .setMessage(riskReason + "\n\n即将执行的命令：\n$ " + command)
+                .setCancelable(false)
+                .setPositiveButton("允许本次", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) { AgentService.resolveApproval(requestId, true); }
+                })
+                .setNegativeButton("拒绝执行", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) { AgentService.resolveApproval(requestId, false); }
+                })
+                .create();
+        dlg.show();
     }
 
     @Override

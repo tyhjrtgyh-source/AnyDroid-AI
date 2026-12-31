@@ -124,5 +124,13 @@
                 android:inputType="number"
                 android:singleLine="true" />
         </LinearLayout>
+
+        <EditText
+            android:id="@+id/etProfDailyQuota"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:hint="每日免费额度（选填，如 100M / 500k）"
+            android:singleLine="true" />
     </LinearLayout>
 </ScrollView>

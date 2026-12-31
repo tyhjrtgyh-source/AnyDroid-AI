@@ -20,6 +20,7 @@ import com.anydroid.ai.exec.ExecResult;
 import com.anydroid.ai.exec.ExecutorManager;
 import com.anydroid.ai.exec.OutputTruncator;
 import com.anydroid.ai.exec.PersistentShellSession;
+import com.anydroid.ai.exec.SandboxPolicy;
 import com.anydroid.ai.exec.ShellExecutor;
 import com.anydroid.ai.exec.ToolboxManager;
 import com.anydroid.ai.model.ApiProfile;
@@ -32,7 +33,12 @@ import com.anydroid.ai.ui.FloatingStopBar;
 import java.io.File;
 import java.security.SecureRandom;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class AgentService extends Service {
     public static final String ACTION_RUN = "com.anydroid.ai.action.RUN";
@@ -47,7 +53,15 @@ public class AgentService extends Service {
     public interface UiListener {
         void onRunningChanged(boolean running, int step, int maxSteps);
         void onMessageAdded(long sessionId, ChatMessage msg);
+        void onStreamUpdate(long sessionId, String reasoningSoFar, String contentSoFar);
+        void onToolRunning(long sessionId, String command);
+        void onApprovalRequested(int requestId, String command, String riskReason, int sandboxLevel);
         void onTaskFinished(long sessionId, String statusText);
+    }
+
+    private static final class PendingApproval {
+        final CountDownLatch latch = new CountDownLatch(1);
+        volatile boolean approved = false;
     }
 
     private static volatile UiListener uiListener;
@@ -55,6 +69,8 @@ public class AgentService extends Service {
     private static volatile int currentStep = 0;
     private static volatile int currentMaxSteps = 0;
     private static final PersistentShellSession SHARED_SHELL_SESSION = new PersistentShellSession();
+    private static final AtomicInteger APPROVAL_SEQ = new AtomicInteger(1);
+    private static final Map<Integer, PendingApproval> PENDING_APPROVALS = new ConcurrentHashMap<>();
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final AtomicBoolean cancelFlag = new AtomicBoolean(false);
@@ -69,6 +85,14 @@ public class AgentService extends Service {
     public static int getCurrentStep() { return currentStep; }
     public static int getCurrentMaxSteps() { return currentMaxSteps; }
     public static PersistentShellSession getSharedShellSession() { return SHARED_SHELL_SESSION; }
+
+    public static void resolveApproval(int requestId, boolean approved) {
+        PendingApproval pa = PENDING_APPROVALS.remove(requestId);
+        if (pa != null) {
+            pa.approved = approved;
+            pa.latch.countDown();
+        }
+    }
 
     public static void startTask(Context context, long sessionId, String prompt) {
         Intent i = new Intent(context, AgentService.class);
@@ -135,6 +159,9 @@ public class AgentService extends Service {
 
     private void triggerStop() {
         cancelFlag.set(true);
+        for (Integer id : PENDING_APPROVALS.keySet()) {
+            resolveApproval(id, false);
+        }
         openAiClient.abortCurrentRequest();
         if (workerThread != null) {
             workerThread.interrupt();
@@ -167,6 +194,7 @@ public class AgentService extends Service {
                     ChatMessage toolMsg;
                     if (blockReason != null) {
                         ExecResult blocked = ExecResult.blocked(blockReason);
+                        db.recordAudit(SandboxPolicy.LEVEL_UNRESTRICTED, "DIRECT_BLOCKED", rawCmd, -2, 0L);
                         toolMsg = ChatMessage.tool(sessionId, "direct", "direct_shell", rawCmd, blocked.output, blocked.exitCode);
                     } else {
                         ShellExecutor ex = executorManager.detectActiveExecutor(execModePref);
@@ -174,7 +202,9 @@ public class AgentService extends Service {
                             toolMsg = ChatMessage.tool(sessionId, "direct", "direct_shell", rawCmd,
                                     "[ERROR] No Root / Shizuku / A11y privilege available", -1);
                         } else {
+                            postToolRunning(sessionId, rawCmd);
                             ExecResult r = SHARED_SHELL_SESSION.exec(ex, rawCmd, timeoutSec, cancelFlag);
+                            db.recordAudit(SandboxPolicy.LEVEL_UNRESTRICTED, "DIRECT", rawCmd, r.exitCode, r.durationMs);
                             String out = OutputTruncator.truncate(r.output, maxOutput);
                             toolMsg = ChatMessage.tool(sessionId, "direct", "direct_shell", rawCmd,
                                     "exit_code=" + r.exitCode + " (" + r.durationMs + "ms, cwd="
@@ -193,7 +223,10 @@ public class AgentService extends Service {
                         @Override public void run() {
                             notifyRunning(false, 0, 1);
                             UiListener l = uiListener;
-                            if (l != null) l.onTaskFinished(sessionId, "");
+                            if (l != null) {
+                                l.onToolRunning(sessionId, null);
+                                l.onTaskFinished(sessionId, "");
+                            }
                         }
                     });
                     stopForeground(true);
@@ -214,6 +247,7 @@ public class AgentService extends Service {
         final String execModePref = store.getExecMode();
         final String customPrompt = store.getSystemPrompt();
         final String thinkingLevel = store.getThinkingLevel();
+        final int sandboxLevel = store.getSandboxLevel();
         final boolean showFloat = store.isFloatingBarEnabled();
 
         cancelFlag.set(false);
@@ -247,6 +281,10 @@ public class AgentService extends Service {
                     ShellExecutor executor = executorManager.detectActiveExecutor(execModePref);
                     String modeName = executor != null ? executor.getModeName() : null;
 
+                    if (executor != null && sandboxLevel == SandboxPolicy.LEVEL_SANDBOX) {
+                        executor.exec("mkdir -p " + SandboxPolicy.SANDBOX_DIR, 4, cancelFlag);
+                    }
+
                     SkillStore skillStore = new SkillStore(new File(getFilesDir(), "skills"));
                     String toolboxSummary = (executor != null && !"A11y".equals(modeName))
                             ? ToolboxManager.probeAvailableSummary(AgentService.this, executor) : "";
@@ -258,6 +296,77 @@ public class AgentService extends Service {
 
                     AgentEngine engine = new AgentEngine(openAiClient);
                     engine.setShellSession(SHARED_SHELL_SESSION);
+                    engine.setSandboxLevel(sandboxLevel);
+                    engine.setApprovalHandler(new AgentEngine.ApprovalHandler() {
+                        @Override
+                        public boolean requestApproval(final String command, final String riskReason, final int level) {
+                            final UiListener l = uiListener;
+                            if (l == null) {
+                                return false; // Background safety: deny unapproved high-risk action when UI absent
+                            }
+                            final int reqId = APPROVAL_SEQ.getAndIncrement();
+                            PendingApproval pa = new PendingApproval();
+                            PENDING_APPROVALS.put(reqId, pa);
+                            mainHandler.post(new Runnable() {
+                                @Override public void run() {
+                                    UiListener cur = uiListener;
+                                    if (cur != null) cur.onApprovalRequested(reqId, command, riskReason, level);
+                                    else resolveApproval(reqId, false);
+                                }
+                            });
+                            try {
+                                pa.latch.await(60, TimeUnit.SECONDS);
+                            } catch (InterruptedException ignored) {
+                            } finally {
+                                PENDING_APPROVALS.remove(reqId);
+                            }
+                            return pa.approved;
+                        }
+                    });
+
+                    final long[] lastStreamPostMs = new long[]{0L};
+                    engine.setLiveListener(new AgentEngine.LiveListener() {
+                        @Override
+                        public void onStreamUpdate(final String reasoningSoFar, final String contentSoFar) {
+                            long now = System.currentTimeMillis();
+                            if (now - lastStreamPostMs[0] < 80L) return;
+                            lastStreamPostMs[0] = now;
+                            mainHandler.post(new Runnable() {
+                                @Override public void run() {
+                                    UiListener l = uiListener;
+                                    if (l != null) l.onStreamUpdate(sessionId, reasoningSoFar, contentSoFar);
+                                }
+                            });
+                        }
+
+                        @Override
+                        public void onStreamClear() {
+                            mainHandler.post(new Runnable() {
+                                @Override public void run() {
+                                    UiListener l = uiListener;
+                                    if (l != null) l.onStreamUpdate(sessionId, null, null);
+                                }
+                            });
+                        }
+
+                        @Override
+                        public void onToolRunning(final String command) {
+                            postToolRunning(sessionId, command);
+                        }
+
+                        @Override
+                        public void onUsageLogged(int promptTokens, int completionTokens, long durationMs) {
+                            if (profile != null) {
+                                db.recordUsage(profile.id, profile.name, profile.model, promptTokens, completionTokens, durationMs);
+                            }
+                        }
+
+                        @Override
+                        public void onAuditLogged(int level, String decision, String command, int exitCode, long durationMs) {
+                            db.recordAudit(level, decision, command, exitCode, durationMs);
+                        }
+                    });
+
                     engine.runTask(profile, sessionId, history, prompt, executor,
                             maxSteps, defaultTimeout, maxOutputChars, sysPrompt, thinkingLevel, cancelFlag,
                             new AgentCallback() {
@@ -280,6 +389,7 @@ public class AgentService extends Service {
                                 @Override
                                 public void onMessageAppended(final ChatMessage msg) {
                                     db.insertMessage(msg);
+                                    postToolRunning(sessionId, null);
                                     postMessage(sessionId, msg);
                                 }
 
@@ -288,7 +398,11 @@ public class AgentService extends Service {
                                     mainHandler.post(new Runnable() {
                                         @Override public void run() {
                                             UiListener l = uiListener;
-                                            if (l != null) l.onTaskFinished(sessionId, statusText);
+                                            if (l != null) {
+                                                l.onStreamUpdate(sessionId, null, null);
+                                                l.onToolRunning(sessionId, null);
+                                                l.onTaskFinished(sessionId, statusText);
+                                            }
                                         }
                                     });
                                 }
@@ -330,6 +444,15 @@ public class AgentService extends Service {
         });
     }
 
+    private void postToolRunning(final long sessionId, final String command) {
+        mainHandler.post(new Runnable() {
+            @Override public void run() {
+                UiListener l = uiListener;
+                if (l != null) l.onToolRunning(sessionId, command);
+            }
+        });
+    }
+
     private void registerClipReceiver(String nonce) {
         try {
             clipReceiver = new ClipBroadcastReceiver(nonce);
@@ -339,8 +462,7 @@ public class AgentService extends Service {
             } else {
                 registerReceiver(clipReceiver, filter);
             }
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) {}
     }
 
     private void unregisterClipReceiver() {

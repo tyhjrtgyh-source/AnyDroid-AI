@@ -382,6 +382,7 @@ public class SettingsActivity extends Activity {
         Button btnFetchModels = (Button) view.findViewById(R.id.btnFetchModels);
         final EditText etTemp = (EditText) view.findViewById(R.id.etProfTemp);
         final EditText etMax = (EditText) view.findViewById(R.id.etProfMaxTokens);
+        final EditText etQuota = (EditText) view.findViewById(R.id.etProfDailyQuota);
 
         // Quick vendor presets
         float d = getResources().getDisplayMetrics().density;
@@ -414,6 +415,7 @@ public class SettingsActivity extends Activity {
             etModels.setText(joinModels(existing.models));
             if (existing.temperature != null) etTemp.setText(String.valueOf(existing.temperature));
             if (existing.maxTokens != null) etMax.setText(String.valueOf(existing.maxTokens));
+            if (existing.dailyQuotaTokens != null) etQuota.setText(com.anydroid.ai.ui.UsageDashboardDialog.formatLongTokens(existing.dailyQuotaTokens));
         }
 
         btnSmartPaste.setOnClickListener(new View.OnClickListener() {
@@ -509,7 +511,10 @@ public class SettingsActivity extends Activity {
                                 etKey.getText().toString().trim(),
                                 modelList, selected,
                                 parseDoubleOrNull(etTemp.getText().toString()),
-                                parseIntOrNull(etMax.getText().toString())
+                                parseIntOrNull(etMax.getText().toString()),
+                                ApiProvider.parseQuotaShorthand(etQuota.getText().toString()),
+                                existing != null ? existing.pricePerMillionInput : null,
+                                existing != null ? existing.pricePerMillionOutput : null
                         );
                         store.saveProvider(saved);
                         renderProviders();

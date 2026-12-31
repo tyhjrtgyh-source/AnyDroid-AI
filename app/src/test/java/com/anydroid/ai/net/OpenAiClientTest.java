@@ -219,4 +219,39 @@ public class OpenAiClientTest {
         JSONObject reqOff = new JSONObject(capturedBody.get());
         assertFalse(reqOff.getBoolean("enable_thinking"));
     }
+
+    @Test
+    public void testStreamsSseReasoningContentToolCallsAndUsage() throws Exception {
+        mockStatus = 200;
+        mockBody = "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think1 \"}}]}\n\n"
+                + "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think2\"}}]}\n\n"
+                + "data: {\"choices\":[{\"delta\":{\"content\":\"Hello \"}}]}\n\n"
+                + "data: {\"choices\":[{\"delta\":{\"content\":\"World\"}}]}\n\n"
+                + "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_s1\",\"type\":\"function\",\"function\":{\"name\":\"run_shell\",\"arguments\":\"{\\\"command\\\":\"}}]}}]}\n\n"
+                + "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"id\\\"}\"}}]}}]}\n\n"
+                + "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":120,\"completion_tokens\":35}}\n\n"
+                + "data: [DONE]\n\n";
+
+        final StringBuilder rBuf = new StringBuilder();
+        final StringBuilder cBuf = new StringBuilder();
+        ApiProfile p = new ApiProfile("1", "stream", baseUrl + "/v1", "sk-test", "deepseek-reasoner", null, null);
+        JSONArray msgs = new JSONArray().put(new JSONObject().put("role", "user").put("content", "hi"));
+
+        OpenAiResponse r = new OpenAiClient().chatCompletionStream(p, msgs, true, "default", new AtomicBoolean(false),
+                new OpenAiClient.StreamListener() {
+                    @Override public void onReasoningDelta(String delta) { rBuf.append(delta); }
+                    @Override public void onContentDelta(String delta) { cBuf.append(delta); }
+                });
+
+        assertTrue(r.success);
+        assertEquals("think1 think2", rBuf.toString());
+        assertEquals("Hello World", cBuf.toString());
+        assertEquals("think1 think2", r.reasoningText);
+        assertEquals("Hello World", r.assistantText);
+        assertEquals(1, r.toolCalls.size());
+        assertEquals("call_s1", r.toolCalls.get(0).id);
+        assertEquals("{\"command\":\"id\"}", r.toolCalls.get(0).argumentsJson);
+        assertEquals(120, r.promptTokens);
+        assertEquals(35, r.completionTokens);
+    }
 }
